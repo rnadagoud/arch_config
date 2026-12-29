@@ -1,0 +1,70 @@
+/* Quiet Glass Dynamic Firefox Chrome Theme */
+@import "quiet-glass-colors.css";
+
+:root {
+    --lwt-accent-color: var(--qg-bg) !important;
+    --lwt-text-color: var(--qg-text) !important;
+    --toolbar-bgcolor: var(--qg-surface) !important;
+    --toolbar-color: var(--qg-text) !important;
+    --toolbar-field-background-color: var(--qg-elevated) !important;
+    --toolbar-field-color: var(--qg-text) !important;
+    --toolbar-field-border-color: var(--qg-border) !important;
+    --toolbar-field-focus-background-color: var(--qg-bg-dim) !important;
+    --toolbar-field-focus-color: var(--qg-text) !important;
+    --toolbar-field-focus-border-color: var(--qg-accent) !important;
+    --tab-selected-bgcolor: var(--qg-elevated) !important;
+    --tab-selected-textcolor: var(--qg-text) !important;
+    --chrome-content-separator-color: var(--qg-border) !important;
+    --arrowpanel-background: var(--qg-surface) !important;
+    --arrowpanel-color: var(--qg-text) !important;
+    --arrowpanel-border-color: var(--qg-border) !important;
+    --sidebar-background-color: var(--qg-bg) !important;
+    --sidebar-text-color: var(--qg-text) !important;
+    --focus-outline-color: var(--qg-accent) !important;
+}
+
+#navigator-toolbox {
+    background-color: var(--qg-bg) !important;
+    border-bottom: 1px solid var(--qg-border) !important;
+}
+
+#TabsToolbar {
+    background-color: var(--qg-bg) !important;
+}
+
+.tab-background {
+    border-radius: 10px !important;
+    transition: background-color 150ms ease, border-color 150ms ease !important;
+}
+
+.tab-background[selected="true"] {
+    background-color: var(--qg-elevated) !important;
+    outline: 1px solid var(--qg-border) !important;
+    box-shadow: inset 0 2px 0 0 var(--qg-accent) !important;
+}
+
+#urlbar-background {
+    background-color: var(--qg-elevated) !important;
+    border-radius: 12px !important;
+    border: 1px solid var(--qg-border) !important;
+    transition: border-color 150ms ease, background-color 150ms ease !important;
+}
+
+#urlbar[focused="true"] > #urlbar-background {
+    border-color: var(--qg-accent) !important;
+    background-color: var(--qg-bg-dim) !important;
+}
+
+#sidebar-box,
+#sidebar-header {
+    background-color: var(--qg-bg) !important;
+    color: var(--qg-text) !important;
+    border-color: var(--qg-border) !important;
+}
+
+menupopup {
+    --panel-background: var(--qg-surface) !important;
+    --panel-color: var(--qg-text) !important;
+    --panel-border-color: var(--qg-border) !important;
+    --panel-border-radius: 12px !important;
+}

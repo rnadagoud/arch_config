@@ -1,0 +1,16 @@
+[SddmGreeterTheme]
+Name=Quiet Glass
+Description=Frosted minimal Qt6 SDDM theme matching Quiet Glass Quickshell & Hyprlock
+Author=Quiet Glass
+Copyright=(c) 2026
+License=MIT
+Type=sddm-theme
+Version=1.0
+Website=
+Screenshot=
+MainScript=Main.qml
+ConfigFile=theme.conf
+TranslationsDirectory=translations
+Theme-Id=quiet-glass
+Theme-API=2.0
+QtVersion=6

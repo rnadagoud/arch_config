@@ -1,0 +1,57 @@
+# Quiet Glass Desktop — 100% Official Arch Repo Manifest (ZERO AUR)
+# Core Shell & Qt6
+quickshell
+qt6-declarative
+qt6-wayland
+qt6-svg
+qt6-5compat
+
+# Hyprland Ecosystem
+hyprland
+hyprlock
+hypridle
+hyprsunset
+hyprpolkitagent
+hyprpicker
+xdg-desktop-portal-hyprland
+xdg-desktop-portal-gtk
+
+# Display Manager
+sddm
+
+# Dynamic Theming & App Cohesion
+matugen
+qt6ct
+adw-gtk-theme
+gnome-keyring
+libsecret
+
+# Audio, Media, Network, Bluetooth
+pipewire
+wireplumber
+pipewire-pulse
+pipewire-alsa
+playerctl
+networkmanager
+bluez
+bluez-utils
+
+# Clipboard, Screenshots & Utilities
+wl-clipboard
+cliphist
+grim
+slurp
+satty
+python
+
+# Fonts
+inter-font
+ttf-jetbrains-mono-nerd
+noto-fonts
+noto-fonts-emoji
+
+# Core Apps
+kitty
+dolphin
+firefox
+btop

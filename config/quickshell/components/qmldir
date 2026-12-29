@@ -1,0 +1,12 @@
+module components
+GlassSurface 1.0 GlassSurface.qml
+GlassButton 1.0 GlassButton.qml
+GlassPill 1.0 GlassPill.qml
+GlassSwitch 1.0 GlassSwitch.qml
+GlassSlider 1.0 GlassSlider.qml
+GlassSegmentedControl 1.0 GlassSegmentedControl.qml
+GlassToggleTile 1.0 GlassToggleTile.qml
+GlassTextField 1.0 GlassTextField.qml
+GlassListRow 1.0 GlassListRow.qml
+GlassIconTile 1.0 GlassIconTile.qml
+ScrollArea 1.0 ScrollArea.qml

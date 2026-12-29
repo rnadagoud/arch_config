@@ -1,0 +1,21 @@
+/* Quiet Glass Dynamic Firefox New Tab & Internal Pages */
+@import "quiet-glass-colors.css";
+
+@-moz-document url("about:newtab"), url("about:home"), url("about:blank") {
+    body {
+        background-color: var(--qg-bg) !important;
+        color: var(--qg-text) !important;
+        --newtab-background-color: var(--qg-bg) !important;
+        --newtab-background-color-secondary: var(--qg-surface) !important;
+        --newtab-text-primary-color: var(--qg-text) !important;
+        --newtab-primary-action-background: var(--qg-accent) !important;
+        --newtab-primary-action-background-pocket: var(--qg-accent) !important;
+    }
+
+    .search-wrapper .search-handoff-button,
+    .top-site-outer .tile {
+        background-color: var(--qg-surface) !important;
+        border: 1px solid var(--qg-border) !important;
+        border-radius: 14px !important;
+    }
+}

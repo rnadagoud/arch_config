@@ -1,0 +1,118 @@
+{
+    "animations": {
+        "enabled": true,
+        "hoverScale": true,
+        "hoverScaleFactor": 1.045,
+        "layoutTransitions": true,
+        "preset": "expressive",
+        "speedMultiplier": 1,
+        "springDamping": 0.28,
+        "springStrength": 4.2,
+        "workspacePillGlide": true
+    },
+    "appearance": {
+        "accentColor": "#7AB8FF",
+        "darkMode": true,
+        "preset": "quiet-glass",
+        "tintStrength": 0.08,
+        "useDynamicPalette": true
+    },
+    "bar": {
+        "activeWindowMaxWidth": 280,
+        "clock24h": true,
+        "clockShowDate": true,
+        "clockShowSeconds": false,
+        "height": 38,
+        "islandSpacing": 8,
+        "marginHorizontal": 12,
+        "marginTop": 8,
+        "mediaMaxWidth": 220,
+        "paddingHorizontal": 10,
+        "showActiveWindow": true,
+        "showAudio": true,
+        "showClock": true,
+        "showEmptyWorkspaces": true,
+        "showMedia": true,
+        "showSettingsButton": true,
+        "showTray": true,
+        "showWorkspaces": true,
+        "style": "floating",
+        "trayIconSize": 16,
+        "workspaceCount": 6,
+        "workspaceStyle": "dots"
+    },
+    "controlCenter": {
+        "height": 660,
+        "topGap": 8,
+        "width": 400
+    },
+    "dashboard": {
+        "attachedStyle": true,
+        "enabled": true,
+        "height": 470,
+        "hoverCloseDelay": 300,
+        "hoverOpenDelay": 110,
+        "openOnHover": true,
+        "pollIntervalMs": 1500,
+        "topGap": 6,
+        "weatherLocation": "bangalore",
+        "weatherUnit": "C",
+        "width": 840
+    },
+    "geometry": {
+        "radiusLg": 11,
+        "radiusMd": 24,
+        "radiusSm": 12,
+        "spacingScale": 1.05
+    },
+    "glass": {
+        "accentSoftOpacity": 0.2,
+        "barOpacity": 0.52,
+        "borderOpacity": 0.13,
+        "borderWidth": 1,
+        "elevatedOpacity": 0.08,
+        "hoverOpacity": 0.12,
+        "panelOpacity": 0.8,
+        "pressOpacity": 0.18
+    },
+    "notifications": {
+        "defaultTimeoutMs": 5000,
+        "enabled": true,
+        "maxVisibleToasts": 4,
+        "showProgressBar": true,
+        "toastWidth": 364,
+        "topGap": 10
+    },
+    "overview": {
+        "columns": 5,
+        "livePreview": true,
+        "rows": 2,
+        "scrimOpacity": 0.24,
+        "searchWidth": 540,
+        "showAppIcons": true,
+        "topGap": 18,
+        "widthFraction": 0.86
+    },
+    "powerMenu": {
+        "confirmDestructive": true,
+        "scrimOpacity": 0.48,
+        "showClock": true,
+        "tileHeight": 162,
+        "tileWidth": 184
+    },
+    "typography": {
+        "fontMono": "Adwaita Mono",
+        "fontSans": "Adwaita Sans",
+        "fontScale": 1
+    },
+    "wallpaper": {
+        "autoSyncTheme": true,
+        "crossfade": true,
+        "currentPath": "/home/rahul/Pictures/Wallpapers/COSMIC-Pattern-Dark.png",
+        "directory": "~/Pictures/Wallpapers",
+        "pickerHeight": 620,
+        "pickerWidth": 980,
+        "schemeType": "scheme-tonal-spot",
+        "sourceColorIndex": 0
+    }
+}

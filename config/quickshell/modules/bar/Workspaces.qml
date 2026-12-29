@@ -1,0 +1,225 @@
+import QtQuick
+import "../../config"
+import "../../theme"
+import "../../services"
+
+Item {
+    id: root
+
+    required property var barScreen
+
+    readonly property int activeWsId: HyprlandService.activeWorkspaceIdFor(barScreen)
+    readonly property string wsStyle: Config.bar.workspaceStyle
+    readonly property int wsCount: Math.max(1, Math.min(10, Math.max(Config.bar.workspaceCount, activeWsId)))
+    readonly property int itemSpacing: wsStyle === "dots" ? 6 : 4
+    readonly property int sidePad: 4
+
+    readonly property var romanNumerals: ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"]
+
+    function labelFor(wsId: int): string {
+        if (wsStyle === "roman")
+            return romanNumerals[wsId - 1] || String(wsId);
+        return String(wsId);
+    }
+
+    function isShown(wsId: int): bool {
+        return wsId === activeWsId
+            || HyprlandService.isWorkspaceOccupied(wsId)
+            || Config.bar.showEmptyWorkspaces;
+    }
+
+    function targetWidthFor(wsId: int): int {
+        if (!isShown(wsId))
+            return 0;
+        const isActive = (wsId === activeWsId);
+        const isOccupied = HyprlandService.isWorkspaceOccupied(wsId);
+        if (wsStyle === "dots")
+            return isActive ? 26 : (isOccupied ? 10 : 7);
+        if (wsStyle === "pills")
+            return isActive ? 30 : (isOccupied ? 22 : 18);
+        return isActive ? 28 : 24;
+    }
+
+    // Deterministic target geometry — avoids frame-by-frame feedback loops
+    // between delegate width animations and the gliding active pill.
+    readonly property var layoutMetrics: {
+        // Explicit reactive touches so bindings update whenever Hyprland workspaces change
+        const _wsList = HyprlandService.workspaces.values;
+        const _active = activeWsId;
+        const _style = wsStyle;
+        const _count = wsCount;
+        const _empty = Config.bar.showEmptyWorkspaces;
+
+        let cursor = sidePad;
+        let activeX = sidePad;
+        let activeW = 24;
+        let found = false;
+        let visibleCount = 0;
+
+        for (let id = 1; id <= _count; id++) {
+            const w = targetWidthFor(id);
+            if (w <= 0)
+                continue;
+            if (visibleCount > 0)
+                cursor += itemSpacing;
+            if (id === _active) {
+                activeX = cursor;
+                activeW = w;
+                found = true;
+            }
+            cursor += w;
+            visibleCount++;
+        }
+
+        return {
+            totalWidth: cursor + sidePad,
+            activeX: activeX,
+            activeW: activeW,
+            found: found
+        };
+    }
+
+    implicitWidth: layoutMetrics.totalWidth
+    implicitHeight: Math.max(24, Config.bar.height - 10)
+
+    // Expressive gliding background pill (single clean 75fps pass)
+    Rectangle {
+        id: glidingPill
+        visible: root.layoutMetrics.found
+        height: root.wsStyle === "dots" ? 10 : (root.height - 4)
+        anchors.verticalCenter: parent.verticalCenter
+        x: root.layoutMetrics.activeX
+        width: root.layoutMetrics.activeW
+        radius: root.wsStyle === "dots" || root.wsStyle === "pills" ? height / 2 : Theme.radiusSm
+        color: Theme.accent
+        opacity: 0.95
+
+        Behavior on x {
+            enabled: Config.animations.workspacePillGlide && Animations.enabled
+            NumberAnimation {
+                duration: Animations.normal
+                easing.type: Animations.activeEasingType
+                easing.bezierCurve: Animations.spatialCurve
+            }
+        }
+
+        Behavior on width {
+            enabled: Config.animations.workspacePillGlide && Animations.enabled
+            NumberAnimation {
+                duration: Animations.normal
+                easing.type: Animations.activeEasingType
+                easing.bezierCurve: Animations.spatialCurve
+            }
+        }
+
+        Behavior on color {
+            ColorAnimation { duration: Animations.fast }
+        }
+    }
+
+    // Wheel anywhere on workspaces to switch prev/next
+    MouseArea {
+        anchors.fill: parent
+        acceptedButtons: Qt.NoButton
+        onWheel: function(wheel) {
+            HyprlandService.stepWorkspace(wheel.angleDelta.y > 0 ? -1 : 1);
+        }
+    }
+
+    Row {
+        id: wsRow
+        x: root.sidePad
+        anchors.verticalCenter: parent.verticalCenter
+        spacing: root.itemSpacing
+
+        Repeater {
+            id: wsRepeater
+            model: root.wsCount
+
+            Item {
+                id: wsDelegate
+                required property int index
+
+                readonly property int wsId: index + 1
+                readonly property bool isActive: wsId === root.activeWsId
+                readonly property bool isOccupied: HyprlandService.isWorkspaceOccupied(wsId)
+                readonly property bool isUrgent: HyprlandService.isWorkspaceUrgent(wsId)
+                readonly property bool shouldShow: root.isShown(wsId)
+
+                visible: shouldShow
+                height: root.height - 4
+                width: root.targetWidthFor(wsId)
+
+                Behavior on width {
+                    enabled: Config.animations.workspacePillGlide && Animations.enabled
+                    NumberAnimation {
+                        duration: Animations.normal
+                        easing.type: Animations.activeEasingType
+                        easing.bezierCurve: Animations.spatialCurve
+                    }
+                }
+
+                // Non-active visual pill/dot
+                Rectangle {
+                    anchors.centerIn: parent
+                    visible: !wsDelegate.isActive
+                    width: parent.width
+                    height: root.wsStyle === "dots" ? (wsDelegate.isOccupied ? 8 : 6) : parent.height
+                    radius: root.wsStyle === "dots" || root.wsStyle === "pills" ? height / 2 : Theme.radiusSm
+                    color: {
+                        if (wsDelegate.isUrgent)
+                            return Theme.withAlpha(Theme.statusDanger, 0.45);
+                        if (wsMouse.containsMouse)
+                            return Theme.surfaceHover;
+                        if (root.wsStyle === "dots")
+                            return wsDelegate.isOccupied ? Theme.textSecondary : Theme.textMuted;
+                        return wsDelegate.isOccupied ? Theme.surfaceElevated : "transparent";
+                    }
+
+                    Behavior on color {
+                        ColorAnimation { duration: Animations.instant }
+                    }
+                }
+
+                // Label (shown for pills, numbers, roman)
+                Text {
+                    visible: root.wsStyle !== "dots"
+                    anchors.centerIn: parent
+                    text: root.labelFor(wsDelegate.wsId)
+                    font.family: root.wsStyle === "roman" ? Theme.fontSans : Theme.fontMono
+                    font.pixelSize: Theme.fontCaption
+                    font.weight: wsDelegate.isActive ? Font.Bold : (wsDelegate.isOccupied ? Font.Medium : Font.Normal)
+                    color: wsDelegate.isActive ? Theme.textOnAccent
+                         : wsDelegate.isUrgent ? Theme.statusDanger
+                         : wsDelegate.isOccupied ? Theme.textPrimary
+                         : Theme.textMuted
+
+                    Behavior on color {
+                        ColorAnimation { duration: Animations.fast }
+                    }
+                }
+
+                // Occupancy indicator dot for "numbers" / "roman" modes
+                Rectangle {
+                    visible: !wsDelegate.isActive && wsDelegate.isOccupied && (root.wsStyle === "numbers" || root.wsStyle === "roman")
+                    width: 4
+                    height: 4
+                    radius: 2
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.bottom: parent.bottom
+                    anchors.bottomMargin: 1
+                    color: Theme.accent
+                    opacity: 0.85
+                }
+
+                MouseArea {
+                    id: wsMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: HyprlandService.switchWorkspace(wsDelegate.wsId)
+                }
+            }
+        }
+    }
+}

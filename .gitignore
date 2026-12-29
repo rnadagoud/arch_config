@@ -1,0 +1,9 @@
+*.tmp
+*.bak
+.DS_Store
+__pycache__/
+*.pyc
+config/hypr/colors.lua
+config/hypr/hyprlock-colors.conf
+config/kitty/colors.conf
+config/qt6ct/colors/
