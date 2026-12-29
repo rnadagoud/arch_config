@@ -6,9 +6,11 @@ local mod = "SUPER"
 -- ============================================================================
 -- SHELL CONTROLS (Quickshell IPC)
 -- ============================================================================
-hl.bind(mod .. " + J",          hl.dsp.exec_cmd("qs ipc call shell toggleBar"))
-hl.bind(mod .. " + Tab",        hl.dsp.exec_cmd("qs ipc call shell toggleOverview"))
-hl.bind(mod .. " + R",          hl.dsp.exec_cmd("qs ipc call shell toggleOverview"))
+-- Tap Super alone to toggle App Launcher & Live Workspace Overview
+hl.bind("SUPER + Super_L", hl.dsp.exec_cmd("qs ipc call shell toggleOverview"), { release = true })
+hl.bind("SUPER + Super_R", hl.dsp.exec_cmd("qs ipc call shell toggleOverview"), { release = true })
+
+hl.bind(mod .. " + J",              hl.dsp.exec_cmd("qs ipc call shell toggleBar"))
 hl.bind(mod .. " + N",              hl.dsp.exec_cmd("qs ipc call shell toggleControlCenter"))
 hl.bind(mod .. " + V",              hl.dsp.exec_cmd("qs ipc call shell toggleClipboard"))
 hl.bind("CTRL + ALT + Delete",      hl.dsp.exec_cmd("qs ipc call shell togglePowerMenu"))
