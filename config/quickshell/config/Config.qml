@@ -25,21 +25,29 @@ Singleton {
     readonly property alias osd: adapter.osd
 
     property bool loaded: false
+    property bool loadFailed: false
+    // Runtime-only override (e.g. Gaming Mode) — never persisted to config.json
+    property bool animationsSuppressed: false
 
     Timer {
         id: saveTimer
         interval: 180
         repeat: false
-        onTriggered: configFile.writeAdapter()
+        onTriggered: {
+            if (root.loaded && !root.loadFailed)
+                configFile.writeAdapter();
+        }
     }
 
     function save(): void {
-        if (!root.loaded)
+        if (!root.loaded || root.loadFailed)
             return;
         saveTimer.restart();
     }
 
     function saveNow(): void {
+        if (!root.loaded || root.loadFailed)
+            return;
         saveTimer.stop();
         configFile.writeAdapter();
     }
@@ -51,17 +59,34 @@ Singleton {
         atomicWrites: true
         blockLoading: true
 
-        onLoaded: root.loaded = true
+        onLoaded: {
+            try {
+                const raw = configFile.text();
+                if (raw && raw.trim().length > 0)
+                    JSON.parse(raw);
+                root.loadFailed = false;
+                root.loaded = true;
+            } catch (e) {
+                console.warn("[Config] Malformed config.json; refusing to overwrite with defaults:", e);
+                root.loadFailed = true;
+                root.loaded = false;
+            }
+        }
         onFileChanged: reload()
         onAdapterUpdated: root.save()
         onLoadFailed: function(error) {
             if (error === FileViewError.FileNotFound) {
+                root.loadFailed = false;
                 root.loaded = true;
                 writeAdapter();
             } else {
                 console.warn("[Config] Failed to load config.json:", FileViewError.toString(error));
-                root.loaded = true;
+                root.loadFailed = true;
+                root.loaded = false;
             }
+        }
+        onSaveFailed: function(error) {
+            console.warn("[Config] Failed to save config.json:", FileViewError.toString(error));
         }
 
         JsonAdapter {
@@ -210,7 +235,13 @@ Singleton {
     }
 
     function applyPreset(name: string): void {
+        const validPresets = ["quiet-glass", "caelestia-expressive", "macos-docked", "light-frost", "minimal-snappy"];
+        if (validPresets.indexOf(name) < 0) {
+            console.warn("[Config] Ignoring unknown preset:", name);
+            return;
+        }
         appearance.preset = name;
+        appearance.useDynamicPalette = false;
 
         if (name === "quiet-glass") {
             appearance.darkMode = true;

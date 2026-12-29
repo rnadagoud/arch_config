@@ -7,9 +7,9 @@ import Quickshell.Services.Mpris
 Singleton {
     id: media
 
-    property int selectedPlayerIndex: -1
+    // Track user-chosen player by stable D-Bus name rather than volatile array index
+    property string selectedPlayerDbusName: ""
     property real position: 0
-    property real length: 0
 
     readonly property var players: Mpris.players.values
 
@@ -17,8 +17,12 @@ Singleton {
         const list = Mpris.players.values;
         if (!list || list.length === 0)
             return null;
-        if (selectedPlayerIndex >= 0 && selectedPlayerIndex < list.length && list[selectedPlayerIndex])
-            return list[selectedPlayerIndex];
+        if (selectedPlayerDbusName.length > 0) {
+            for (let j = 0; j < list.length; j++) {
+                if (list[j] && list[j].dbusName === selectedPlayerDbusName)
+                    return list[j];
+            }
+        }
         for (let i = 0; i < list.length; i++) {
             if (list[i] && list[i].playbackState === MprisPlaybackState.Playing)
                 return list[i];
@@ -32,7 +36,14 @@ Singleton {
     readonly property string artist: hasPlayer ? (activePlayer.trackArtist || "") : ""
     readonly property string album: hasPlayer ? (activePlayer.trackAlbum || "") : ""
     readonly property string identity: hasPlayer ? (activePlayer.identity || "Media") : ""
-    readonly property string artUrl: hasPlayer ? (activePlayer.trackArtUrl || "") : ""
+    readonly property string rawArtUrl: hasPlayer ? (activePlayer.trackArtUrl || "") : ""
+    readonly property string artUrl: {
+        const u = String(rawArtUrl || "").trim();
+        if (u.startsWith("https://") || u.startsWith("http://") || u.startsWith("file://"))
+            return u;
+        return "";
+    }
+    readonly property real length: hasPlayer ? Math.max(0, activePlayer.length || 0) : 0
     readonly property bool canSeek: hasPlayer && !!activePlayer.canSeek
     readonly property bool canGoNext: hasPlayer && !!activePlayer.canGoNext
     readonly property bool canGoPrevious: hasPlayer && !!activePlayer.canGoPrevious
@@ -53,14 +64,26 @@ Singleton {
     function syncPosition(): void {
         if (!activePlayer) {
             position = 0;
-            length = 0;
             return;
         }
-        length = Math.max(0, activePlayer.length || 0);
-        position = Math.max(0, Math.min(length > 0 ? length : 999999, activePlayer.position || 0));
+        const len = length;
+        position = Math.max(0, Math.min(len > 0 ? len : 999999, activePlayer.position || 0));
     }
 
     onActivePlayerChanged: syncPosition()
+
+    Connections {
+        target: media.activePlayer
+        function onPostTrackChanged(): void {
+            media.syncPosition();
+        }
+        function onLengthChanged(): void {
+            media.syncPosition();
+        }
+        function onPlaybackStateChanged(): void {
+            media.syncPosition();
+        }
+    }
 
     Timer {
         interval: 1000
@@ -82,8 +105,17 @@ Singleton {
         return `${m}:${s < 10 ? "0" : ""}${s}`;
     }
 
+    function selectPlayerByDbusName(dbusName: string): void {
+        selectedPlayerDbusName = String(dbusName || "");
+        syncPosition();
+    }
+
     function selectPlayer(index: int): void {
-        selectedPlayerIndex = index;
+        const list = Mpris.players.values;
+        if (index >= 0 && index < list.length && list[index])
+            selectedPlayerDbusName = String(list[index].dbusName || "");
+        else
+            selectedPlayerDbusName = "";
         syncPosition();
     }
 
@@ -104,8 +136,9 @@ Singleton {
 
     function seekTo(seconds: real): void {
         if (activePlayer && activePlayer.canSeek) {
-            activePlayer.position = Math.max(0, Math.min(length, seconds));
-            position = seconds;
+            const clamped = Math.max(0, Math.min(length, seconds));
+            activePlayer.position = clamped;
+            position = clamped;
         }
     }
 

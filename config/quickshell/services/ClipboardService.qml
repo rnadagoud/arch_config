@@ -10,6 +10,7 @@ Singleton {
     // Array of { id, rawLine, preview, isImage }
     property var entries: []
     property bool loading: false
+    property var _deleteQueue: []
 
     function refresh(): void {
         if (listProc.running)
@@ -29,20 +30,37 @@ Singleton {
         ]);
     }
 
+    function _runNextDelete(): void {
+        if (delProc.running)
+            return;
+        if (_deleteQueue.length === 0) {
+            refresh();
+            return;
+        }
+        const q = _deleteQueue.slice();
+        const nextCmd = q.shift();
+        _deleteQueue = q;
+        delProc.command = nextCmd;
+        delProc.running = true;
+    }
+
     function deleteEntry(rawLine: string): void {
         if (!rawLine)
             return;
-        delProc.command = [
+        const cmd = [
             "bash", "-c",
             "printf '%s\\n' \"$1\" | cliphist delete",
             "--", rawLine
         ];
-        delProc.running = true;
+        const q = _deleteQueue.slice();
+        q.push(cmd);
+        _deleteQueue = q;
+        _runNextDelete();
     }
 
     function wipeAll(): void {
-        delProc.command = ["cliphist", "wipe"];
-        delProc.running = true;
+        _deleteQueue = [["cliphist", "wipe"]];
+        _runNextDelete();
     }
 
     Process {
@@ -75,6 +93,6 @@ Singleton {
 
     Process {
         id: delProc
-        onExited: clip.refresh()
+        onExited: clip._runNextDelete()
     }
 }

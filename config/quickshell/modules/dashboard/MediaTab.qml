@@ -57,7 +57,12 @@ Item {
                     compact: true
                     text: modelData ? (modelData.identity || `Player ${index + 1}`) : ""
                     active: MediaService.activePlayer === modelData
-                    onClicked: MediaService.selectPlayer(index)
+                    onClicked: {
+                        if (modelData && modelData.dbusName)
+                            MediaService.selectPlayerByDbusName(modelData.dbusName);
+                        else
+                            MediaService.selectPlayer(index);
+                    }
                 }
             }
 
@@ -88,8 +93,11 @@ Item {
                     clip: true
 
                     Image {
+                        id: heroArt
                         anchors.fill: parent
                         source: MediaService.artUrl
+                        asynchronous: true
+                        sourceSize: Qt.size(408, 408)
                         visible: MediaService.artUrl.length > 0 && status === Image.Ready
                         fillMode: Image.PreserveAspectCrop
                         smooth: true
@@ -97,7 +105,7 @@ Item {
 
                     Column {
                         anchors.centerIn: parent
-                        visible: MediaService.artUrl.length === 0
+                        visible: heroArt.status !== Image.Ready || MediaService.artUrl.length === 0
                         spacing: 6
 
                         Text {
@@ -109,6 +117,7 @@ Item {
                         Text {
                             anchors.horizontalCenter: parent.horizontalCenter
                             text: MediaService.hasPlayer ? MediaService.identity : "No Media"
+                            textFormat: Text.PlainText
                             font.family: Theme.fontMono
                             font.pixelSize: Theme.fontMicro
                             color: Theme.textSecondary
@@ -126,6 +135,7 @@ Item {
 
                     Text {
                         text: MediaService.hasPlayer ? MediaService.title : "No Active Media Session"
+                        textFormat: Text.PlainText
                         font.family: Theme.fontSans
                         font.pixelSize: Theme.fontTitleLg
                         font.weight: Font.Bold
@@ -140,6 +150,7 @@ Item {
                         text: MediaService.hasPlayer
                             ? (MediaService.artist.length > 0 ? MediaService.artist : MediaService.identity)
                             : "Play audio or video in any MPRIS-compatible app to control it here."
+                        textFormat: Text.PlainText
                         font.family: Theme.fontSans
                         font.pixelSize: Theme.fontBody
                         color: Theme.accent
@@ -150,6 +161,7 @@ Item {
                     Text {
                         visible: MediaService.album.length > 0
                         text: MediaService.album
+                        textFormat: Text.PlainText
                         font.family: Theme.fontSans
                         font.pixelSize: Theme.fontCaption
                         color: Theme.textSecondary
@@ -167,12 +179,17 @@ Item {
                         GlassSlider {
                             Layout.fillWidth: true
                             showHeader: false
+                            enabled: MediaService.canSeek
+                            opacity: MediaService.canSeek ? 1.0 : 0.6
                             from: 0
                             to: Math.max(1, MediaService.length)
                             stepSize: 1
                             decimals: 0
                             value: MediaService.position
-                            onMoved: function(v) { MediaService.seekTo(v); }
+                            onMoved: function(v) {
+                                if (MediaService.canSeek)
+                                    MediaService.seekTo(v);
+                            }
                         }
 
                         RowLayout {
@@ -267,6 +284,7 @@ Item {
                 GlassSlider {
                     Layout.fillWidth: true
                     showHeader: false
+                    wheelEnabled: true
                     from: 0
                     to: 1.5
                     stepSize: 0.02

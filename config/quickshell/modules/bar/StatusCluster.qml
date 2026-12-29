@@ -13,8 +13,7 @@ GlassPill {
 
     required property var barScreen
 
-    readonly property bool isDrawerHere: ShellState.controlCenterOpen
-        && (ShellState.controlCenterScreen === barScreen || (!ShellState.controlCenterScreen && Quickshell.screens.length > 0 && Quickshell.screens[0] === barScreen))
+    readonly property bool isDrawerHere: ShellState.controlCenterOpen && ShellState.controlCenterScreen === barScreen
 
     active: isDrawerHere
     horizontalPadding: Theme.spaceSm + 2

@@ -2,14 +2,14 @@
 Description=Quiet Glass Quickshell Desktop
 PartOf=graphical-session.target
 After=graphical-session.target pipewire.service
+StartLimitIntervalSec=30
+StartLimitBurst=5
 
 [Service]
 Environment=QML_DISABLE_DISTANCEFIELD=1
 ExecStart=/usr/bin/quickshell
 Restart=on-failure
 RestartSec=1
-StartLimitIntervalSec=30
-StartLimitBurst=5
 
 [Install]
 WantedBy=graphical-session.target

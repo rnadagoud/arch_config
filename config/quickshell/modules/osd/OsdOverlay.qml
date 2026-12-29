@@ -18,13 +18,29 @@ Scope {
     property bool osdAlert: false
     property bool osdBoost: false
 
-    // Suppress initial PipeWire hydration burst on shell startup
-    property bool initialized: false
+    // Suppress PipeWire initial hydration events deterministically after ready state settles
+    property bool _audioArmed: false
+    property bool _micArmed: false
+
     Timer {
-        interval: 900
-        running: true
+        id: audioArmTimer
+        interval: 350
         repeat: false
-        onTriggered: osdScope.initialized = true
+        onTriggered: osdScope._audioArmed = AudioService.ready
+    }
+
+    Timer {
+        id: micArmTimer
+        interval: 350
+        repeat: false
+        onTriggered: osdScope._micArmed = AudioService.micReady
+    }
+
+    Component.onCompleted: {
+        if (AudioService.ready)
+            audioArmTimer.restart();
+        if (AudioService.micReady)
+            micArmTimer.restart();
     }
 
     Timer {
@@ -32,6 +48,13 @@ Scope {
         interval: Math.max(600, Config.osd.timeoutMs)
         repeat: false
         onTriggered: osdScope.visibleNow = false
+    }
+
+    function _volumeBarFraction(pct: int, muted: bool): real {
+        if (muted || pct <= 0)
+            return 0.0;
+        const cap = pct > 100 ? 150.0 : 100.0;
+        return Math.max(0.0, Math.min(1.0, pct / cap));
     }
 
     function showOsd(icon: string, label: string, frac: real, valueText: string, alert: bool, boost: bool): void {
@@ -49,40 +72,51 @@ Scope {
 
     Connections {
         target: AudioService
+        function onReadyChanged(): void {
+            osdScope._audioArmed = false;
+            if (AudioService.ready)
+                audioArmTimer.restart();
+        }
+        function onMicReadyChanged(): void {
+            osdScope._micArmed = false;
+            if (AudioService.micReady)
+                micArmTimer.restart();
+        }
         function onVolumePercentChanged(): void {
-            if (!osdScope.initialized || !AudioService.ready)
+            if (!osdScope._audioArmed || !AudioService.ready)
                 return;
             const pct = AudioService.volumePercent;
             osdScope.showOsd(
                 AudioService.volumeGlyph,
-                AudioService.muted ? "Muted" : "Volume",
-                Math.min(1.0, pct / 100.0),
+                AudioService.muted ? "Output Muted" : "Volume",
+                osdScope._volumeBarFraction(pct, AudioService.muted),
                 AudioService.muted ? "MUTE" : `${pct}%`,
                 AudioService.muted,
-                pct > 100
+                !AudioService.muted && pct > 100
             );
         }
         function onMutedChanged(): void {
-            if (!osdScope.initialized || !AudioService.ready)
+            if (!osdScope._audioArmed || !AudioService.ready)
                 return;
             const pct = AudioService.volumePercent;
             osdScope.showOsd(
                 AudioService.volumeGlyph,
                 AudioService.muted ? "Output Muted" : "Output Active",
-                AudioService.muted ? 0 : Math.min(1.0, pct / 100.0),
+                osdScope._volumeBarFraction(pct, AudioService.muted),
                 AudioService.muted ? "MUTE" : `${pct}%`,
                 AudioService.muted,
-                pct > 100
+                !AudioService.muted && pct > 100
             );
         }
         function onMicMutedChanged(): void {
-            if (!osdScope.initialized || !AudioService.micReady)
+            if (!osdScope._micArmed || !AudioService.micReady)
                 return;
+            const pct = AudioService.micVolumePercent;
             osdScope.showOsd(
                 AudioService.micMuted ? "󰍭" : "󰍬",
                 AudioService.micMuted ? "Mic Muted" : "Mic Live",
-                AudioService.micMuted ? 0.0 : Math.min(1.0, AudioService.micVolumePercent / 100.0),
-                AudioService.micMuted ? "OFF" : `${AudioService.micVolumePercent}%`,
+                osdScope._volumeBarFraction(pct, AudioService.micMuted),
+                AudioService.micMuted ? "OFF" : `${pct}%`,
                 AudioService.micMuted,
                 false
             );
@@ -98,6 +132,8 @@ Scope {
 
             screen: modelData
             color: "transparent"
+            // Unmap Wayland surface & GPU swapchain when idle; keep mapped during exit fade
+            visible: shown || pillWrap.opacity > 0.01
 
             WlrLayershell.layer: WlrLayer.Overlay
             WlrLayershell.namespace: "shell:osd"
@@ -105,6 +141,7 @@ Scope {
 
             readonly property var focusedMon: HyprlandService.focusedMonitor
             readonly property bool isTarget: {
+                const _mons = HyprlandService.monitors.values;
                 if (focusedMon && modelData && focusedMon.name === modelData.name)
                     return true;
                 return !focusedMon && Quickshell.screens.length > 0 && Quickshell.screens[0] === modelData;

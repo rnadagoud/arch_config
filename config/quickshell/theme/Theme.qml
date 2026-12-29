@@ -9,15 +9,43 @@ Singleton {
     id: theme
 
     // Optional matugen dynamic palette (~/.cache/shell/palette.json)
+    property var _paletteData: null
     property string dynamicAccentDark: ""
     property string dynamicAccentLight: ""
     property string dynamicSecondary: ""
     property string dynamicTertiary: ""
-    property var dynamicSwatches: []
+
+    readonly property var dynamicSwatches: {
+        if (!Config.appearance.useDynamicPalette || !_paletteData)
+            return [];
+        const activeSet = isDark
+            ? (_paletteData.dark || _paletteData)
+            : (_paletteData.light || _paletteData);
+        const sw = [];
+        if (activeSet.primary) sw.push(String(activeSet.primary));
+        if (activeSet.secondary) sw.push(String(activeSet.secondary));
+        if (activeSet.tertiary) sw.push(String(activeSet.tertiary));
+        if (activeSet.surface_container) sw.push(String(activeSet.surface_container));
+        if (activeSet.error) sw.push(String(activeSet.error));
+        return sw;
+    }
 
     readonly property string dynamicAccent: isDark
         ? (dynamicAccentDark || dynamicAccentLight)
         : (dynamicAccentLight || dynamicAccentDark)
+
+    Connections {
+        target: Config.appearance
+        function onUseDynamicPaletteChanged(): void {
+            if (!Config.appearance.useDynamicPalette) {
+                theme._paletteData = null;
+                theme.dynamicAccentDark = "";
+                theme.dynamicAccentLight = "";
+                theme.dynamicSecondary = "";
+                theme.dynamicTertiary = "";
+            }
+        }
+    }
 
     FileView {
         id: paletteFile
@@ -31,29 +59,24 @@ Singleton {
                 const parsed = JSON.parse(text());
                 if (!parsed)
                     return;
-                if (parsed.dark && parsed.dark.primary)
-                    theme.dynamicAccentDark = String(parsed.dark.primary);
-                if (parsed.light && parsed.light.primary)
-                    theme.dynamicAccentLight = String(parsed.light.primary);
-                if (!theme.dynamicAccentDark && parsed.accent)
-                    theme.dynamicAccentDark = String(parsed.accent);
-                if (!theme.dynamicAccentLight && parsed.accent)
-                    theme.dynamicAccentLight = String(parsed.accent);
+                theme._paletteData = parsed;
+                const darkPrimary = (parsed.dark && parsed.dark.primary) ? String(parsed.dark.primary) : (parsed.accent ? String(parsed.accent) : "");
+                const lightPrimary = (parsed.light && parsed.light.primary) ? String(parsed.light.primary) : (parsed.accent ? String(parsed.accent) : "");
+                theme.dynamicAccentDark = darkPrimary;
+                theme.dynamicAccentLight = lightPrimary;
                 theme.dynamicSecondary = parsed.secondary ? String(parsed.secondary) : "";
                 theme.dynamicTertiary = parsed.tertiary ? String(parsed.tertiary) : "";
-
-                const activeSet = theme.isDark ? (parsed.dark || parsed) : (parsed.light || parsed);
-                const sw = [];
-                if (activeSet.primary) sw.push(String(activeSet.primary));
-                if (activeSet.secondary) sw.push(String(activeSet.secondary));
-                if (activeSet.tertiary) sw.push(String(activeSet.tertiary));
-                if (activeSet.surface_container) sw.push(String(activeSet.surface_container));
-                if (activeSet.error) sw.push(String(activeSet.error));
-                theme.dynamicSwatches = sw;
             } catch (e) {
                 console.warn("[Theme] Ignoring malformed palette.json:", e);
             }
         }
+    }
+
+    function safeColor(raw: string, fallback: string): color {
+        const s = String(raw || "").trim();
+        if (/^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(s))
+            return Qt.color(s);
+        return Qt.color(fallback);
     }
 
     // Color math utilities
@@ -82,7 +105,7 @@ Singleton {
         const raw = (Config.appearance.useDynamicPalette && dynamicAccent.length > 0)
             ? dynamicAccent
             : Config.appearance.accentColor;
-        return Qt.color(raw);
+        return safeColor(raw, isDark ? "#7AB8FF" : "#2563EB");
     }
 
     readonly property color accentSoft: withAlpha(accent, Config.glass.accentSoftOpacity)

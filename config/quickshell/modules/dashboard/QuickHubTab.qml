@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
-import Quickshell.Io
+import Quickshell
 import "../../config"
 import "../../theme"
 import "../../services"
@@ -29,15 +29,6 @@ Item {
             easing.type: Animations.activeEasingType
             easing.bezierCurve: Animations.activeCurve
         }
-    }
-
-    Process {
-        id: actionProc
-    }
-
-    function runAction(cmd: string): void {
-        actionProc.command = ["bash", "-c", cmd];
-        actionProc.running = true;
     }
 
     RowLayout {
@@ -73,6 +64,7 @@ Item {
 
                     GlassSlider {
                         Layout.fillWidth: true
+                        wheelEnabled: true
                         label: "Master Output"
                         from: 0; to: 150; stepSize: 2; decimals: 0; suffix: "%"
                         value: AudioService.volumePercent
@@ -145,10 +137,7 @@ Item {
                     Layout.fillHeight: true
                     active: ShellState.gamingMode
                     text: ShellState.gamingMode ? "Gaming Mode" : "Normal Mode"
-                    onClicked: {
-                        ShellState.gamingMode = !ShellState.gamingMode;
-                        Config.animations.enabled = !ShellState.gamingMode;
-                    }
+                    onClicked: ShellState.toggleGamingMode()
                 }
             }
 
@@ -170,7 +159,7 @@ Item {
                         text: "Lock"
                         onClicked: {
                             ShellState.closeDashboard();
-                            root.runAction("loginctl lock-session");
+                            Quickshell.execDetached(["loginctl", "lock-session"]);
                         }
                     }
 
@@ -180,7 +169,7 @@ Item {
                         text: "Suspend"
                         onClicked: {
                             ShellState.closeDashboard();
-                            root.runAction("systemctl suspend");
+                            Quickshell.execDetached(["systemctl", "suspend"]);
                         }
                     }
 
@@ -188,7 +177,7 @@ Item {
                         Layout.fillWidth: true
                         compact: true
                         text: "Reload WM"
-                        onClicked: root.runAction("hyprctl reload")
+                        onClicked: Quickshell.execDetached(["hyprctl", "reload"])
                     }
 
                     GlassButton {
@@ -196,7 +185,7 @@ Item {
                         compact: true
                         danger: true
                         text: "Restart QS"
-                        onClicked: root.runAction("pkill -x quickshell; sleep 0.15; quickshell &")
+                        onClicked: Quickshell.execDetached(["systemctl", "--user", "restart", "quickshell.service"])
                     }
                 }
             }
@@ -226,7 +215,7 @@ Item {
                     }
 
                     Text {
-                        text: ShellState.dashboardPinned ? "· Auto-saved" : "· Click Pin to type"
+                        text: ShellState.dashboardPinned ? "· Auto-saved" : "· Click to edit"
                         font.family: Theme.fontSans
                         font.pixelSize: Theme.fontMicro
                         color: ShellState.dashboardPinned ? Theme.accent : Theme.textMuted
@@ -270,7 +259,7 @@ Item {
                             id: noteInput
                             width: noteScroll.width
                             height: Math.max(noteScroll.height, implicitHeight)
-                            text: ScratchpadService.text
+                            textFormat: TextEdit.PlainText
                             wrapMode: TextEdit.Wrap
                             font.family: Theme.fontMono
                             font.pixelSize: Theme.fontBody
@@ -279,8 +268,27 @@ Item {
                             selectedTextColor: Theme.textOnAccent
                             selectByMouse: true
 
+                            property bool _syncingFromService: false
+
+                            Component.onCompleted: {
+                                _syncingFromService = true;
+                                text = ScratchpadService.text;
+                                _syncingFromService = false;
+                            }
+
+                            Connections {
+                                target: ScratchpadService
+                                function onTextChanged(): void {
+                                    if (noteInput.text !== ScratchpadService.text) {
+                                        noteInput._syncingFromService = true;
+                                        noteInput.text = ScratchpadService.text;
+                                        noteInput._syncingFromService = false;
+                                    }
+                                }
+                            }
+
                             onTextChanged: {
-                                if (text !== ScratchpadService.text)
+                                if (!_syncingFromService && text !== ScratchpadService.text)
                                     ScratchpadService.updateText(text);
                             }
 

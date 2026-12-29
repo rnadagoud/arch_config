@@ -10,10 +10,22 @@ Item {
     property color lineColor: Theme.accent
     property real fillAlpha: 0.22
 
-    onValuesChanged: canvas.requestPaint()
-    onLineColorChanged: canvas.requestPaint()
-    onWidthChanged: canvas.requestPaint()
-    onHeightChanged: canvas.requestPaint()
+    function schedulePaint(): void {
+        if (visible && canvas.width > 4 && canvas.height > 4)
+            canvas.requestPaint();
+    }
+
+    onVisibleChanged: schedulePaint()
+    onValuesChanged: schedulePaint()
+    onLineColorChanged: schedulePaint()
+    onWidthChanged: schedulePaint()
+    onHeightChanged: schedulePaint()
+
+    Connections {
+        target: Theme
+        function onTextPrimaryChanged(): void { root.schedulePaint(); }
+        function onIsDarkChanged(): void { root.schedulePaint(); }
+    }
 
     Canvas {
         id: canvas

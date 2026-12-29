@@ -3,215 +3,261 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Quickshell.Networking
 
 Singleton {
     id: net
 
-    property bool connected: false
-    // "ethernet" | "wifi" | "none"
-    property string connectionType: "none"
-    property string activeName: "Offline"
-    property string activeDevice: ""
-    property string activeIp: ""
-    property int wifiSignal: 0
+    readonly property bool hasBackend: Networking.backend !== NetworkBackendType.None
 
-    property bool wifiEnabled: false
-    property bool hasWifiDevice: false
-    property bool scanning: false
-    property bool busy: false
-    property string statusMessage: ""
-
-    // Array of { ssid, signal, security, inUse }
-    property var wifiNetworks: []
-
-    function parseStatus(raw: string): void {
-        const lines = raw.split("\n");
-        let foundActive = false;
-        let wifiRadio = false;
-        let hasWifi = false;
-        let activeType = "none";
-        let activeNm = "Offline";
-        let activeDev = "";
-        let ipAddr = "";
-
-        for (let i = 0; i < lines.length; i++) {
-            const line = lines[i].trim();
-            if (!line)
-                continue;
-            if (line.startsWith("RADIO ")) {
-                wifiRadio = line.substring(6).trim().toLowerCase() === "enabled";
-            } else if (line.startsWith("DEV ")) {
-                const cols = line.substring(4).split(":");
-                const dev = cols[0] || "";
-                const type = cols[1] || "";
-                const st = cols[2] || "";
-                const conn = cols.slice(3).join(":") || "";
-                if (type === "wifi")
-                    hasWifi = true;
-                if (st === "connected" && (type === "ethernet" || type === "wifi")) {
-                    // Prefer ethernet if both connected, otherwise first active
-                    if (!foundActive || type === "ethernet") {
-                        foundActive = true;
-                        activeType = type;
-                        activeNm = conn || dev;
-                        activeDev = dev;
-                    }
-                }
-            } else if (line.startsWith("IP ")) {
-                const val = line.substring(3).trim();
-                if (val && !ipAddr)
-                    ipAddr = val.split("/")[0];
+    readonly property var wiredDevice: {
+        const list = Networking.devices.values;
+        let fallback = null;
+        for (let i = 0; i < list.length; i++) {
+            const d = list[i];
+            if (d && d.type === DeviceType.Wired) {
+                if (d.connected)
+                    return d;
+                if (!fallback)
+                    fallback = d;
             }
         }
-
-        wifiEnabled = wifiRadio;
-        hasWifiDevice = hasWifi;
-        connected = foundActive;
-        connectionType = activeType;
-        activeName = activeNm;
-        activeDevice = activeDev;
-        activeIp = ipAddr;
+        return fallback;
     }
 
-    function parseWifiList(raw: string): void {
-        scanning = false;
-        const lines = raw.split("\n");
-        const bySsid = {};
-        let activeSig = 0;
+    readonly property var wifiDevice: {
+        const list = Networking.devices.values;
+        let fallback = null;
+        for (let i = 0; i < list.length; i++) {
+            const d = list[i];
+            if (d && d.type === DeviceType.Wifi) {
+                if (d.connected)
+                    return d;
+                if (!fallback)
+                    fallback = d;
+            }
+        }
+        return fallback;
+    }
 
-        for (let i = 0; i < lines.length; i++) {
-            const line = lines[i];
-            if (!line.trim())
+    // Prefer connected Ethernet, else connected Wi-Fi
+    readonly property var activeDeviceObj: {
+        if (wiredDevice && wiredDevice.connected)
+            return wiredDevice;
+        if (wifiDevice && wifiDevice.connected)
+            return wifiDevice;
+        return null;
+    }
+
+    readonly property bool connected: activeDeviceObj !== null
+    // "ethernet" | "wifi" | "none"
+    readonly property string connectionType: {
+        if (!activeDeviceObj)
+            return "none";
+        return activeDeviceObj.type === DeviceType.Wired ? "ethernet" : "wifi";
+    }
+    readonly property string activeDevice: activeDeviceObj ? String(activeDeviceObj.name || "") : ""
+    readonly property bool wifiEnabled: Networking.wifiEnabled
+    readonly property bool hasWifiDevice: wifiDevice !== null
+    readonly property bool scanning: wifiDevice !== null && !!wifiDevice.scannerEnabled
+    readonly property bool busy: activeDeviceObj !== null && (
+        activeDeviceObj.state === ConnectionState.Connecting
+        || activeDeviceObj.state === ConnectionState.Disconnecting
+    )
+
+    property string activeIp: ""
+    property string statusMessage: ""
+    property var _watchedNetwork: null
+
+    readonly property var wifiNetworks: {
+        if (!wifiDevice || !wifiDevice.networks)
+            return [];
+        const raw = wifiDevice.networks.values;
+        const bySsid = {};
+        for (let i = 0; i < raw.length; i++) {
+            const nw = raw[i];
+            if (!nw || !nw.name)
                 continue;
-            // Format: IN-USE:SIGNAL:SECURITY:SSID (escaped colons possible in nmcli -t)
-            const parts = line.split(":");
-            if (parts.length < 4)
-                continue;
-            const inUse = parts[0].trim() === "*";
-            const signal = Math.max(0, Math.min(100, parseInt(parts[1], 10) || 0));
-            const security = parts[2].trim();
-            const ssid = parts.slice(3).join(":").replace(/\\:/g, ":").trim();
+            const ssid = String(nw.name).trim();
             if (!ssid)
                 continue;
-            if (inUse)
-                activeSig = signal;
-
+            const sigFrac = typeof nw.signalStrength === "number" ? nw.signalStrength : 0;
+            const sigPct = sigFrac <= 1.0
+                ? Math.max(0, Math.min(100, Math.round(sigFrac * 100)))
+                : Math.max(0, Math.min(100, Math.round(sigFrac)));
+            const secEnum = nw.security;
+            const secured = (secEnum !== WifiSecurityType.Open && secEnum !== WifiSecurityType.Owe);
+            const inUse = !!nw.connected;
             const existing = bySsid[ssid];
-            if (!existing || inUse || (!existing.inUse && signal > existing.signal)) {
+            if (!existing || inUse || (!existing.inUse && sigPct > existing.signal)) {
                 bySsid[ssid] = {
                     ssid: ssid,
-                    signal: signal,
-                    security: security,
-                    secured: security.length > 0 && security !== "--",
-                    inUse: inUse
+                    signal: sigPct,
+                    security: WifiSecurityType.toString(secEnum),
+                    secured: secured,
+                    known: !!nw.known,
+                    inUse: inUse,
+                    networkObj: nw
                 };
             }
         }
-
         const list = Object.values(bySsid);
         list.sort(function(a, b) {
             if (a.inUse !== b.inUse)
                 return a.inUse ? -1 : 1;
+            if (a.known !== b.known)
+                return a.known ? -1 : 1;
             return b.signal - a.signal;
         });
-
-        wifiNetworks = list;
-        if (activeSig > 0)
-            wifiSignal = activeSig;
+        return list;
     }
 
+    readonly property string activeName: {
+        if (!activeDeviceObj)
+            return "Offline";
+        if (activeDeviceObj.type === DeviceType.Wifi) {
+            const nets = wifiNetworks;
+            for (let i = 0; i < nets.length; i++) {
+                if (nets[i].inUse)
+                    return nets[i].ssid;
+            }
+            return activeDevice || "Wi-Fi";
+        }
+        if (activeDeviceObj.network && activeDeviceObj.network.name)
+            return String(activeDeviceObj.network.name);
+        return activeDevice || "Ethernet";
+    }
+
+    readonly property int wifiSignal: {
+        const nets = wifiNetworks;
+        for (let i = 0; i < nets.length; i++) {
+            if (nets[i].inUse)
+                return nets[i].signal;
+        }
+        return 0;
+    }
+
+    onActiveDeviceChanged: refreshIp()
+
     function refreshStatus(): void {
-        if (!statusProc.running)
-            statusProc.running = true;
+        refreshIp();
+    }
+
+    function refreshIp(): void {
+        const dev = activeDevice;
+        if (!dev || !/^[A-Za-z0-9_.-]{1,64}$/.test(dev)) {
+            activeIp = "";
+            return;
+        }
+        if (ipProc.running)
+            return;
+        // Direct argv without bash -c, strictly scoped to activeDevice
+        ipProc.command = ["ip", "-4", "-o", "addr", "show", "dev", dev];
+        ipProc.running = true;
     }
 
     function scanWifi(rescan: bool): void {
-        if (scanProc.running)
+        if (!wifiDevice || !wifiEnabled)
             return;
-        scanning = true;
-        const rescanFlag = rescan ? "--rescan yes" : "--rescan auto";
-        scanProc.command = [
-            "bash", "-c",
-            `nmcli -t -f IN-USE,SIGNAL,SECURITY,SSID device wifi list ${rescanFlag} 2>/dev/null`
-        ];
-        scanProc.running = true;
+        if (rescan && wifiDevice.scannerEnabled) {
+            wifiDevice.scannerEnabled = false;
+        }
+        wifiDevice.scannerEnabled = true;
+        scanStopTimer.restart();
+    }
+
+    function stopScan(): void {
+        scanStopTimer.stop();
+        if (wifiDevice && wifiDevice.scannerEnabled)
+            wifiDevice.scannerEnabled = false;
     }
 
     function toggleWifi(): void {
-        if (actionProc.running)
+        if (!hasWifiDevice)
             return;
-        busy = true;
-        const next = wifiEnabled ? "off" : "on";
         statusMessage = wifiEnabled ? "Turning Wi-Fi off..." : "Turning Wi-Fi on...";
-        actionProc.command = ["nmcli", "radio", "wifi", next];
-        actionProc.running = true;
+        Networking.wifiEnabled = !wifiEnabled;
+        statusClearTimer.restart();
+    }
+
+    function _findWifiNetwork(ssid: string): var {
+        if (!wifiDevice || !wifiDevice.networks)
+            return null;
+        const raw = wifiDevice.networks.values;
+        for (let i = 0; i < raw.length; i++) {
+            const nw = raw[i];
+            if (nw && String(nw.name || "").trim() === ssid)
+                return nw;
+        }
+        return null;
     }
 
     function connectWifi(ssid: string, password: string): void {
-        if (actionProc.running || !ssid)
+        if (!ssid || !wifiDevice)
             return;
-        busy = true;
+        const nw = _findWifiNetwork(ssid);
+        if (!nw) {
+            statusMessage = `Network "${ssid}" no longer in range`;
+            statusClearTimer.restart();
+            return;
+        }
+        _watchedNetwork = nw;
         statusMessage = `Connecting to ${ssid}...`;
-        if (password && password.length > 0)
-            actionProc.command = ["nmcli", "device", "wifi", "connect", ssid, "password", password];
-        else
-            actionProc.command = ["nmcli", "device", "wifi", "connect", ssid];
-        actionProc.running = true;
+        if (password && password.length > 0) {
+            // Native D-Bus PSK handoff — never passes Wi-Fi passphrase via CLI argv
+            nw.connectWithPsk(password);
+        } else {
+            nw.connect();
+        }
+        statusClearTimer.restart();
     }
 
     function disconnectActive(): void {
-        if (actionProc.running || !activeDevice)
+        if (!activeDeviceObj)
             return;
-        busy = true;
         statusMessage = `Disconnecting ${activeName}...`;
-        actionProc.command = ["nmcli", "device", "disconnect", activeDevice];
-        actionProc.running = true;
+        activeDeviceObj.disconnect();
+        statusClearTimer.restart();
     }
 
-    Process {
-        id: statusProc
-        command: [
-            "bash", "-c",
-            "echo \"RADIO $(nmcli radio wifi 2>/dev/null)\"; "
-            + "nmcli -t -f DEVICE,TYPE,STATE,CONNECTION device status 2>/dev/null | sed 's/^/DEV /'; "
-            + "nmcli -t -f IP4.ADDRESS device show 2>/dev/null | awk -F: 'NF>1 && $2!=\"\" && $2 !~ /^127\\./{print \"IP\", $2; exit}'"
-        ]
-        stdout: StdioCollector {
-            onStreamFinished: net.parseStatus(this.text)
+    Connections {
+        target: net._watchedNetwork
+        function onConnectionFailed(reason: int): void {
+            const label = ConnectionFailReason.toString(reason);
+            net.statusMessage = label ? `Connection failed (${label})` : "Connection failed";
+            statusClearTimer.restart();
         }
-    }
-
-    Process {
-        id: scanProc
-        stdout: StdioCollector {
-            onStreamFinished: net.parseWifiList(this.text)
-        }
-    }
-
-    Process {
-        id: actionProc
-        stdout: StdioCollector {}
-        stderr: StdioCollector {}
-        onExited: function(code) {
-            net.busy = false;
-            if (code !== 0) {
-                const err = (stderr.text || stdout.text || "").trim();
-                net.statusMessage = err.length > 0 ? err.split("\n")[0] : "Connection failed";
-            } else {
+        function onConnectedChanged(): void {
+            if (net._watchedNetwork && net._watchedNetwork.connected) {
                 net.statusMessage = "";
+                net.refreshIp();
             }
-            net.refreshStatus();
-            if (net.hasWifiDevice)
-                net.scanWifi(false);
+        }
+    }
+
+    Process {
+        id: ipProc
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const m = this.text.match(/\binet\s+([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)/);
+                net.activeIp = m ? m[1] : "";
+            }
         }
     }
 
     Timer {
-        interval: 10000
-        repeat: true
-        running: true
-        onTriggered: net.refreshStatus()
+        id: scanStopTimer
+        interval: 8000
+        repeat: false
+        onTriggered: net.stopScan()
     }
 
-    Component.onCompleted: refreshStatus()
+    Timer {
+        id: statusClearTimer
+        interval: 4000
+        repeat: false
+        onTriggered: net.statusMessage = ""
+    }
+
+    Component.onCompleted: refreshIp()
 }

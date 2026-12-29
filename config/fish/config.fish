@@ -13,11 +13,15 @@ set -gx QT_QPA_PLATFORMTHEME qt6ct
 set -gx XCURSOR_THEME Bibata-Modern-Classic
 set -gx XCURSOR_SIZE 24
 
-# Colored man pages & default pager via bat (when installed)
+# Colored man pages & default pager via bat (only enable paging when less is installed)
 if type -q bat
-    set -gx PAGER "bat --paging=always --style=plain"
-    set -gx MANPAGER "sh -c 'col -bx | bat -l man -p'"
-    set -gx MANROFFOPT "-c"
+    if type -q less
+        set -gx PAGER "bat --paging=always --style=plain"
+    end
+    if type -q man
+        set -gx MANPAGER "sh -c 'col -bx | bat -l man -p'"
+        set -gx MANROFFOPT "-c"
+    end
 end
 
 # FZF defaults using fd for blazing-fast file/dir search
@@ -29,17 +33,26 @@ end
 
 # Only run interactive integrations in interactive sessions
 if status is-interactive
-    # Load dynamic Quiet Glass colors + FZF palette (synced by apply-theme.py)
-    if test -f "$HOME/.cache/shell/fish-colors.fish"
-        source "$HOME/.cache/shell/fish-colors.fish"
-    end
+    # Editor abbreviation registered after EDITOR is guaranteed set
+    abbr -a v "$EDITOR"
 
-    # Live hot-reload Fish syntax & FZF colors when wallpaper/theme changes (SIGUSR2)
-    function _qg_reload_colors --on-signal USR2
-        if test -f "$HOME/.cache/shell/fish-colors.fish"
-            source "$HOME/.cache/shell/fish-colors.fish"
+    # Load dynamic Quiet Glass colors + FZF palette (synced by apply-theme.py)
+    set -g _qg_colors_stamp ""
+    function _qg_sync_colors_if_changed --on-event fish_prompt
+        set -l stamp_file "$HOME/.cache/shell/fish-colors.stamp"
+        set -l colors_file "$HOME/.cache/shell/fish-colors.fish"
+        if test -f "$stamp_file" -a -f "$colors_file"
+            read -l cur_stamp < "$stamp_file"
+            if test "$cur_stamp" != "$_qg_colors_stamp"
+                set -g _qg_colors_stamp "$cur_stamp"
+                source "$colors_file"
+            end
+        else if test -z "$_qg_colors_stamp" -a -f "$colors_file"
+            set -g _qg_colors_stamp "loaded"
+            source "$colors_file"
         end
     end
+    _qg_sync_colors_if_changed
 
     # Starship prompt
     if type -q starship
@@ -56,7 +69,7 @@ if status is-interactive
         fzf --fish | source
     end
 
-    # Modern ls / cat replacements (safe fallbacks if uninstalled)
+    # Modern ls replacements (safe fallbacks if uninstalled)
     if type -q eza
         alias ls "eza --icons=auto --group-directories-first"
         alias ll "eza -lh --icons=auto --group-directories-first --git"
@@ -68,12 +81,9 @@ if status is-interactive
         alias la "ls -lha --color=auto"
     end
 
+    # Keep standard `cat` and `grep` unaliased so scripts & standard flags never break
     if type -q bat
-        alias cat "bat --paging=never --style=plain"
+        alias catp "bat --paging=never --style=plain"
         alias catn "bat --paging=never"
-    end
-
-    if type -q rg
-        alias grep "rg"
     end
 end

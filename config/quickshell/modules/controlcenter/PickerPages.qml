@@ -20,10 +20,15 @@ Item {
         pendingSsid = "";
         if (page === "network") {
             NetworkService.refreshStatus();
-            if (NetworkService.hasWifiDevice)
+            if (NetworkService.hasWifiDevice && NetworkService.wifiEnabled)
                 NetworkService.scanWifi(false);
-        } else if (page === "bluetooth") {
+        } else {
+            NetworkService.stopScan();
+        }
+        if (page === "bluetooth") {
             BluetoothService.refresh();
+        } else {
+            BluetoothService.stopScan();
         }
     }
 
@@ -124,6 +129,7 @@ Item {
 
                         Text {
                             text: NetworkService.connected ? NetworkService.activeName : "Disconnected"
+                            textFormat: Text.PlainText
                             font.family: Theme.fontSans
                             font.pixelSize: Theme.fontBody
                             font.weight: Font.DemiBold
@@ -136,6 +142,7 @@ Item {
                             text: NetworkService.connected
                                 ? `${NetworkService.connectionType.toUpperCase()}${NetworkService.activeIp ? " · " + NetworkService.activeIp : ""}`
                                 : "No active network interface"
+                            textFormat: Text.PlainText
                             font.family: Theme.fontMono
                             font.pixelSize: Theme.fontMicro
                             color: Theme.textMuted
@@ -174,6 +181,7 @@ Item {
             Text {
                 visible: NetworkService.statusMessage.length > 0
                 text: NetworkService.statusMessage
+                textFormat: Text.PlainText
                 font.family: Theme.fontSans
                 font.pixelSize: Theme.fontCaption
                 color: Theme.accent
@@ -181,7 +189,7 @@ Item {
                 elide: Text.ElideRight
             }
 
-            // Inline Password Drawer when connecting to a secured Wi-Fi
+            // Inline Password Drawer when connecting to an unsaved secured Wi-Fi
             GlassSurface {
                 visible: root.pendingSsid.length > 0
                 Layout.fillWidth: true
@@ -198,6 +206,7 @@ Item {
 
                     Text {
                         text: `Password for "${root.pendingSsid}"`
+                        textFormat: Text.PlainText
                         font.family: Theme.fontSans
                         font.pixelSize: Theme.fontCaption
                         font.weight: Font.DemiBold
@@ -209,11 +218,16 @@ Item {
                     GlassTextField {
                         id: wifiPassInput
                         Layout.fillWidth: true
+                        passwordMode: true
                         placeholder: "Enter Wi-Fi passphrase..."
                         onSubmitted: function(v) {
                             NetworkService.connectWifi(root.pendingSsid, v);
                             root.pendingSsid = "";
-                            wifiPassInput.text = "";
+                            wifiPassInput.clear();
+                        }
+                        onEscapePressed: {
+                            root.pendingSsid = "";
+                            wifiPassInput.clear();
                         }
                     }
 
@@ -227,7 +241,7 @@ Item {
                             text: "Cancel"
                             onClicked: {
                                 root.pendingSsid = "";
-                                wifiPassInput.text = "";
+                                wifiPassInput.clear();
                             }
                         }
 
@@ -237,9 +251,9 @@ Item {
                             primary: true
                             text: "Connect"
                             onClicked: {
-                                NetworkService.connectWifi(root.pendingSsid, wifiPassInput.text);
+                                NetworkService.connectWifi(root.pendingSsid, wifiPassInput.currentText);
                                 root.pendingSsid = "";
-                                wifiPassInput.text = "";
+                                wifiPassInput.clear();
                             }
                         }
                     }
@@ -281,8 +295,10 @@ Item {
                                 onClicked: {
                                     if (wifiRow.modelData.inUse) {
                                         NetworkService.disconnectActive();
-                                    } else if (wifiRow.modelData.secured) {
+                                    } else if (wifiRow.modelData.secured && !wifiRow.modelData.known) {
                                         root.pendingSsid = wifiRow.modelData.ssid;
+                                        wifiPassInput.clear();
+                                        Qt.callLater(function() { wifiPassInput.focusInput(); });
                                     } else {
                                         NetworkService.connectWifi(wifiRow.modelData.ssid, "");
                                     }
@@ -306,6 +322,7 @@ Item {
 
                                 Text {
                                     text: wifiRow.modelData.ssid
+                                    textFormat: Text.PlainText
                                     font.family: Theme.fontSans
                                     font.pixelSize: Theme.fontBody
                                     font.weight: wifiRow.modelData.inUse ? Font.DemiBold : Font.Medium
@@ -382,6 +399,7 @@ Item {
             Text {
                 visible: BluetoothService.statusMessage.length > 0
                 text: BluetoothService.statusMessage
+                textFormat: Text.PlainText
                 font.family: Theme.fontSans
                 font.pixelSize: Theme.fontCaption
                 color: Theme.accent
@@ -443,6 +461,7 @@ Item {
 
                                     Text {
                                         text: btRow.modelData.name
+                                        textFormat: Text.PlainText
                                         font.family: Theme.fontSans
                                         font.pixelSize: Theme.fontBody
                                         font.weight: btRow.modelData.connected ? Font.DemiBold : Font.Medium
@@ -453,11 +472,14 @@ Item {
 
                                     Text {
                                         text: {
-                                            let st = btRow.modelData.connected ? "Connected" : (btRow.modelData.paired ? "Paired" : "Available");
+                                            let st = btRow.modelData.connected ? "Connected"
+                                                : btRow.modelData.pairing ? "Pairing..."
+                                                : (btRow.modelData.paired ? "Paired" : "Available");
                                             if (btRow.modelData.battery && btRow.modelData.battery.length > 0)
                                                 st += " · " + btRow.modelData.battery;
                                             return st;
                                         }
+                                        textFormat: Text.PlainText
                                         font.family: Theme.fontMono
                                         font.pixelSize: Theme.fontMicro
                                         color: btRow.modelData.connected ? Theme.accent : Theme.textMuted
@@ -465,7 +487,10 @@ Item {
                                 }
 
                                 Text {
-                                    text: btRow.modelData.connected ? "Disconnect" : "Connect"
+                                    text: btRow.modelData.connected ? "Disconnect"
+                                        : btRow.modelData.pairing ? "Pairing…"
+                                        : btRow.modelData.paired ? "Connect"
+                                        : "Pair"
                                     font.family: Theme.fontSans
                                     font.pixelSize: Theme.fontCaption
                                     color: btRow.modelData.connected ? Theme.statusDanger : Theme.accent
@@ -548,6 +573,7 @@ Item {
 
                                 Text {
                                     text: AudioService.friendlyName(sinkRow.modelData, "Output Device")
+                                    textFormat: Text.PlainText
                                     font.family: Theme.fontSans
                                     font.pixelSize: Theme.fontBody
                                     font.weight: sinkRow.isDefault ? Font.DemiBold : Font.Medium
@@ -631,6 +657,7 @@ Item {
 
                                 Text {
                                     text: AudioService.friendlyName(srcRow.modelData, "Input Device")
+                                    textFormat: Text.PlainText
                                     font.family: Theme.fontSans
                                     font.pixelSize: Theme.fontBody
                                     font.weight: srcRow.isDefault ? Font.DemiBold : Font.Medium
@@ -685,6 +712,7 @@ Item {
 
                     GlassSlider {
                         Layout.fillWidth: true
+                        wheelEnabled: true
                         label: "Color Temperature"
                         from: 2200; to: 6500; stepSize: 100; decimals: 0; suffix: "K"
                         value: NightLightService.temperature
@@ -731,7 +759,7 @@ Item {
             Repeater {
                 model: [
                     { icon: "󰸉", label: "Wallpaper & Theme Studio", sub: "Pick wallpaper + sync matugen colors", cmd: "qs ipc call shell toggleWallpaperPicker" },
-                    { icon: "󰄀", label: "Region Screenshot", sub: "Select area → annotate or copy", cmd: "sleep 0.25 && grim -g \"$(slurp)\" - | (command -v satty >/dev/null && satty -f - || wl-copy)" },
+                    { icon: "󰄀", label: "Region Screenshot", sub: "Select area → annotate or copy", cmd: "sleep 0.25 && geom=$(slurp) || exit 0; [ -n \"$geom\" ] || exit 0; grim -g \"$geom\" - | (command -v satty >/dev/null && satty -f - || wl-copy)" },
                     { icon: "󰹑", label: "Fullscreen Screenshot", sub: "Copy full desktop to clipboard", cmd: "sleep 0.25 && grim - | wl-copy" },
                     { icon: "󰈋", label: "Color Picker", sub: "Pick hex color to clipboard (hyprpicker)", cmd: "sleep 0.25 && hyprpicker -a" },
                     { icon: "󰑐", label: "Reload Hyprland", sub: "Apply Lua config changes immediately", cmd: "hyprctl reload" }

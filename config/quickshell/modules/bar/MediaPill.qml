@@ -11,6 +11,7 @@ Item {
     readonly property bool shown: Config.bar.showMedia && MediaService.hasPlayer
 
     clip: true
+    visible: shown || opacity > 0.01
     implicitHeight: Math.max(24, Config.bar.height - 10)
     implicitWidth: shown ? Math.min(Config.bar.mediaMaxWidth, mediaPill.implicitWidth) : 0
     opacity: shown ? 1.0 : 0.0
@@ -36,6 +37,8 @@ Item {
         id: mediaPill
         anchors.verticalCenter: parent.verticalCenter
         height: parent.height
+        clickable: root.shown
+        enabled: root.shown
         active: MediaService.isPlaying
         horizontalPadding: Theme.spaceSm
         onClicked: MediaService.togglePlay()
@@ -63,6 +66,7 @@ Item {
 
             Text {
                 text: MediaService.summary
+                textFormat: Text.PlainText
                 font.family: Theme.fontSans
                 font.pixelSize: Theme.fontCaption
                 font.weight: Font.Medium

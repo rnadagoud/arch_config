@@ -9,13 +9,20 @@ Item {
     readonly property string title: HyprlandService.activeWindowTitle
     readonly property bool hasTitle: title.length > 0
 
+    // Measure un-elided text width cleanly via TextMetrics to eliminate width binding loops
+    TextMetrics {
+        id: titleMetrics
+        font: titleText.font
+        text: root.title
+    }
+
     clip: true
     implicitHeight: Math.max(22, Config.bar.height - 12)
-    implicitWidth: hasTitle ? Math.min(Config.bar.activeWindowMaxWidth, titleText.implicitWidth + 12) : 0
+    implicitWidth: hasTitle ? Math.min(Config.bar.activeWindowMaxWidth, Math.ceil(titleMetrics.advanceWidth) + 14) : 0
     opacity: hasTitle ? 1.0 : 0.0
 
     Behavior on implicitWidth {
-        enabled: Config.animations.layoutTransitions
+        enabled: Config.animations.layoutTransitions && Animations.enabled
         NumberAnimation {
             duration: Animations.normal
             easing.type: Animations.activeEasingType
@@ -32,13 +39,31 @@ Item {
     }
 
     // Subtle slide + fade whenever the active window changes
-    property string displayedTitle: title
+    property string displayedTitle: ""
+
+    Component.onCompleted: displayedTitle = title
+
     onTitleChanged: {
-        if (!Animations.enabled) {
+        if (!Animations.enabled || displayedTitle.length === 0 || title.length === 0) {
+            swapAnim.stop();
             displayedTitle = title;
+            titleText.opacity = 1.0;
+            titleText.yOffset = 0;
             return;
         }
         swapAnim.restart();
+    }
+
+    Connections {
+        target: Animations
+        function onEnabledChanged(): void {
+            if (!Animations.enabled) {
+                swapAnim.stop();
+                root.displayedTitle = root.title;
+                titleText.opacity = 1.0;
+                titleText.yOffset = 0;
+            }
+        }
     }
 
     SequentialAnimation {
@@ -95,6 +120,7 @@ Item {
         anchors.verticalCenterOffset: yOffset
 
         text: root.displayedTitle
+        textFormat: Text.PlainText
         elide: Text.ElideRight
         font.family: Theme.fontSans
         font.pixelSize: Theme.fontBody

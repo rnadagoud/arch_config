@@ -7,7 +7,6 @@ if status is-interactive
     abbr -a .... "cd ../../.."
     abbr -a c    "clear"
     abbr -a ff   "fastfetch"
-    abbr -a v    "$EDITOR"
 
     # Git Workflow
     abbr -a g    "git"

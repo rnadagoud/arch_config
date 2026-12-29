@@ -7,7 +7,7 @@ import "../config"
 Singleton {
     id: anim
 
-    readonly property bool enabled: Config.animations.enabled && Config.animations.preset !== "instant"
+    readonly property bool enabled: Config.animations.enabled && !Config.animationsSuppressed && Config.animations.preset !== "instant"
     readonly property real speed: Math.max(0.25, Config.animations.speedMultiplier)
 
     function ms(baseMs: int): int {

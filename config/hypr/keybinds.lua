@@ -42,10 +42,10 @@ hl.bind(mod .. " + SHIFT + P",  hl.dsp.exec_cmd("playerctl play-pause"), { locke
 -- ============================================================================
 -- UTILITIES (Screenshots, Color Picker)
 -- ============================================================================
-hl.bind(mod .. " + SHIFT + S", hl.dsp.exec_cmd("grim -g \"$(slurp)\" - | (command -v satty >/dev/null && satty -f - || wl-copy)"))
+hl.bind(mod .. " + SHIFT + S", hl.dsp.exec_cmd("geom=$(slurp) || exit 0; [ -n \"$geom\" ] || exit 0; grim -g \"$geom\" - | (command -v satty >/dev/null && satty -f - || wl-copy)"))
 hl.bind(mod .. " + SHIFT + C", hl.dsp.exec_cmd("hyprpicker -a"))
-hl.bind("Print",               hl.dsp.exec_cmd("grim - | wl-copy"), { locked = true })
-hl.bind("CTRL + Print",        hl.dsp.exec_cmd("mkdir -p ~/Pictures/Screenshots && grim ~/Pictures/Screenshots/Screenshot_$(date '+%Y-%m-%d_%H.%M.%S').png"), { locked = true })
+hl.bind("Print",               hl.dsp.exec_cmd("grim - | wl-copy"))
+hl.bind("CTRL + Print",        hl.dsp.exec_cmd("mkdir -p ~/Pictures/Screenshots && grim ~/Pictures/Screenshots/Screenshot_$(date '+%Y-%m-%d_%H.%M.%S').png"))
 
 -- ============================================================================
 -- WINDOW MANAGEMENT

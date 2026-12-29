@@ -188,11 +188,24 @@ GlassSurface {
                                     ScreencopyView {
                                         id: liveCapture
                                         anchors.fill: parent
-                                        captureSource: (root.liveActive && winThumb.modelData.waylandToplevel)
-                                            ? winThumb.modelData.waylandToplevel
+                                        readonly property var resolvedToplevel: {
+                                            const _tls = HyprlandService.toplevels.values;
+                                            return HyprlandService.waylandToplevelForAddress(winThumb.modelData.address);
+                                        }
+                                        captureSource: (root.liveActive && resolvedToplevel)
+                                            ? resolvedToplevel
                                             : null
                                         live: root.liveActive && Config.overview.livePreview
                                         paintCursor: false
+
+                                        function triggerSnapshot(): void {
+                                            if (captureSource && !live)
+                                                captureFrame();
+                                        }
+
+                                        onCaptureSourceChanged: Qt.callLater(triggerSnapshot)
+                                        onLiveChanged: Qt.callLater(triggerSnapshot)
+                                        Component.onCompleted: Qt.callLater(triggerSnapshot)
                                     }
 
                                     // Subtle dark scrim so centered app icon pops cleanly (end-4 look)
@@ -214,8 +227,11 @@ GlassSurface {
                                     height: iconSz
 
                                     Image {
+                                        id: thumbAppIcon
                                         anchors.fill: parent
                                         source: winThumb.modelData.iconPath
+                                        asynchronous: true
+                                        sourceSize: Qt.size(88, 88)
                                         visible: winThumb.modelData.iconPath.length > 0 && status === Image.Ready
                                         fillMode: Image.PreserveAspectFit
                                         smooth: true
@@ -225,7 +241,7 @@ GlassSurface {
                                     Rectangle {
                                         anchors.fill: parent
                                         radius: width / 2
-                                        visible: winThumb.modelData.iconPath.length === 0
+                                        visible: thumbAppIcon.status !== Image.Ready || winThumb.modelData.iconPath.length === 0
                                         color: Theme.accentSoft
                                         border.width: 1
                                         border.color: Theme.accentBorder
@@ -287,15 +303,28 @@ GlassSurface {
 
                                 onPositionChanged: function(mouse) {
                                     if (pressed && (mouse.buttons & Qt.LeftButton)) {
-                                        const dist = Math.hypot(mouse.x - pressX, mouse.y - pressY);
-                                        if (dist > 10) {
-                                            movedEnough = true;
-                                            root.draggingAddress = winThumb.modelData.address;
-                                            root.draggingTitle = winThumb.modelData.title;
-                                            root.tooltipVisible = false;
+                                        if (!movedEnough) {
+                                            const dist = Math.hypot(mouse.x - pressX, mouse.y - pressY);
+                                            if (dist > 10) {
+                                                movedEnough = true;
+                                                root.draggingAddress = winThumb.modelData.address;
+                                                root.draggingTitle = winThumb.modelData.title;
+                                                root.tooltipVisible = false;
+                                            }
+                                        }
+                                        if (movedEnough) {
                                             const pt = winThumb.mapToItem(root, mouse.x, mouse.y);
                                             root.dragHoverWsId = root.wsIdAtGridPoint(pt.x, pt.y);
                                         }
+                                    }
+                                }
+
+                                onCanceled: {
+                                    movedEnough = false;
+                                    if (root.draggingAddress === winThumb.modelData.address) {
+                                        root.draggingAddress = "";
+                                        root.draggingTitle = "";
+                                        root.dragHoverWsId = -1;
                                     }
                                 }
 
@@ -303,6 +332,7 @@ GlassSurface {
                                     if (mouse.button === Qt.LeftButton && movedEnough) {
                                         const targetWs = root.dragHoverWsId;
                                         const addr = root.draggingAddress;
+                                        movedEnough = false;
                                         root.draggingAddress = "";
                                         root.draggingTitle = "";
                                         root.dragHoverWsId = -1;
@@ -353,6 +383,7 @@ GlassSurface {
 
             Text {
                 text: root.tooltipTitle
+                textFormat: Text.PlainText
                 font.family: Theme.fontSans
                 font.pixelSize: Theme.fontCaption
                 font.weight: Font.DemiBold
@@ -365,6 +396,7 @@ GlassSurface {
             Text {
                 visible: root.tooltipClass.length > 0
                 text: `[${root.tooltipClass}]`
+                textFormat: Text.PlainText
                 font.family: Theme.fontMono
                 font.pixelSize: Theme.fontMicro
                 color: Theme.textMuted

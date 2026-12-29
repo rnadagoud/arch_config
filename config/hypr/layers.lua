@@ -24,6 +24,7 @@ hl.layer_rule({
     name         = "shell-bar-blur",
     match        = { namespace = "^shell:bar$" },
     blur         = true,
+    blur_popups  = true,
     ignore_alpha = 0.2,
 })
 
@@ -31,6 +32,7 @@ hl.layer_rule({
     name         = "shell-panel-blur",
     match        = { namespace = "^shell:panel$" },
     blur         = true,
+    blur_popups  = true,
     ignore_alpha = 0.2,
 })
 

@@ -14,8 +14,7 @@ GlassPill {
     horizontalPadding: Theme.spaceSm + 2
     pillRadius: Theme.radiusSm
 
-    readonly property bool isHubHere: ShellState.dashboardOpen
-        && (ShellState.dashboardScreen === barScreen || (!ShellState.dashboardScreen && Quickshell.screens.length > 0 && Quickshell.screens[0] === barScreen))
+    readonly property bool isHubHere: ShellState.dashboardOpen && ShellState.dashboardScreen === barScreen
 
     active: isHubHere
 
@@ -24,6 +23,7 @@ GlassPill {
 
     SystemClock {
         id: sysClock
+        enabled: ShellState.barVisible && Config.bar.showClock
         precision: Config.bar.clockShowSeconds ? SystemClock.Seconds : SystemClock.Minutes
     }
 

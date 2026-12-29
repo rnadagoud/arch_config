@@ -4,10 +4,13 @@ Zero-AUR Matugen 4.x System-Wide Theme Sync for Quiet Glass Quickshell
 Generates & applies harmonized colors across:
   1. Quickshell (~/.cache/shell/palette.json)
   2. Hyprland 0.57 Lua (~/.config/hypr/colors.lua + live hyprctl eval)
-  3. GTK 4 / libadwaita & GTK 3 (~/.config/gtk-{3,4}.0/gtk.css + gsettings)
-  4. Qt6 / KDE / Dolphin (~/.config/qt6ct/colors/matugen.conf + QuietGlass.colors)
-  5. Kitty Terminal (~/.config/kitty/colors.conf + live SIGUSR1 reload)
-  6. Generic CSS/shell exports (~/.cache/shell/colors.css & colors.sh)
+  3. Hyprlock (~/.config/hypr/hyprlock-colors.conf)
+  4. GTK 4 / libadwaita (Nautilus) & GTK 3 (~/.config/gtk-{3,4}.0/gtk.css + gsettings)
+  5. Qt6 / KDE (~/.config/qt6ct/colors/matugen.conf + QuietGlass.colors + merged kdeglobals)
+  6. Dynamic Quiet Glass SVG Folder Icons (~/.local/share/icons/QuietGlass)
+  7. Firefox (~/.config/mozilla/firefox/*/chrome/quiet-glass-colors.css)
+  8. Kitty Terminal (~/.config/kitty/colors.conf + live SIGUSR1 reload)
+  9. Fish (prompt-stamp live reload, never kills non-interactive fish), Starship & btop
 """
 
 import argparse
@@ -18,11 +21,20 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
+import time
 from pathlib import Path
 
 HOME = Path.home()
 CACHE_DIR = HOME / ".cache" / "shell"
 CONFIG_DIR = HOME / ".config"
+
+STARSHIP_START = "# --- QUIET GLASS PALETTE START ---"
+STARSHIP_END = "# --- QUIET GLASS PALETTE END ---"
+STARSHIP_LEGACY = "# --- QUIET GLASS DYNAMIC PALETTE (AUTO-UPDATED BY apply-theme.py) ---"
+
+GTK_START = "/* --- QUIET GLASS PALETTE START --- */"
+GTK_END = "/* --- QUIET GLASS PALETTE END --- */"
 
 
 def hex_no_hash(c: str) -> str:
@@ -102,7 +114,7 @@ def extract_color(entry, mode: str, fallback: str = "#7ab8ff") -> str:
 
 def list_source_colors(image: str) -> list[str]:
     res = subprocess.run(
-        ["matugen", "image", image, "--show-source-colors"],
+        ["matugen", "image", "--show-source-colors", "--", image],
         capture_output=True,
         text=True,
     )
@@ -112,9 +124,11 @@ def list_source_colors(image: str) -> list[str]:
 
 
 def run_matugen(image: str, mode: str, scheme: str, source_index: int) -> tuple[dict, int, list[str]]:
-    sources = list_source_colors(image)
-    if sources:
-        effective_idx = source_index % len(sources)
+    # Only query source colors upfront when a non-zero source index is requested
+    sources: list[str] = []
+    if source_index > 0:
+        sources = list_source_colors(image)
+        effective_idx = source_index % len(sources) if sources else 0
     else:
         effective_idx = 0
 
@@ -123,28 +137,28 @@ def run_matugen(image: str, mode: str, scheme: str, source_index: int) -> tuple[
             [
                 "matugen",
                 "image",
-                image,
                 "-j", "hex",
                 "-m", mode,
                 "-t", scheme,
                 "--source-color-index", str(idx),
                 "--dry-run",
+                "--",
+                image,
             ],
             capture_output=True,
             text=True,
         )
 
     res = invoke(effective_idx)
-    # Fallback cleanly to index 0 if requested index is ever rejected by matugen
     if res.returncode != 0 and effective_idx != 0:
         effective_idx = 0
         res = invoke(0)
 
     if res.returncode != 0:
-        # Extract concise error line (never dump Rust backtrace hints into the UI)
         raw_err = (res.stderr or res.stdout or "matugen failed").strip()
         clean = next(
-            (ln.strip() for ln in raw_err.splitlines() if ln.strip() and "Backtrace" not in ln and "RUST_BACKTRACE" not in ln and ln.strip() != "Error:"),
+            (ln.strip() for ln in raw_err.splitlines()
+             if ln.strip() and "Backtrace" not in ln and "RUST_BACKTRACE" not in ln and ln.strip() != "Error:"),
             "Matugen could not extract colors from this image",
         )
         raise RuntimeError(clean)
@@ -152,19 +166,19 @@ def run_matugen(image: str, mode: str, scheme: str, source_index: int) -> tuple[
     return json.loads(res.stdout), effective_idx, sources
 
 
-def build_flat_palette(raw: dict, mode: str, tint_strength: float) -> dict:
-    colors = raw.get("colors", {})
+def build_flat_palette_from_seeds(
+    primary: str,
+    secondary: str,
+    tertiary: str,
+    error: str,
+    primary_container_raw: str | None,
+    on_primary_container_raw: str | None,
+    secondary_container_raw: str | None,
+    mode: str,
+    tint_strength: float,
+) -> dict:
     is_dark = (mode == "dark")
 
-    def c(key: str, fb: str) -> str:
-        return extract_color(colors.get(key), mode, fb)
-
-    primary = c("primary", "#7ab8ff" if is_dark else "#2563eb")
-    secondary = c("secondary", "#b4c8e8" if is_dark else "#475569")
-    tertiary = c("tertiary", "#c6a0f6" if is_dark else "#7c3aed")
-    error = c("error", "#f87171" if is_dark else "#dc2626")
-
-    # Quiet Glass clean neutral surfaces tinted by user's Config.appearance.tintStrength
     neutral_bg = "#0e1117" if is_dark else "#f6f8fc"
     neutral_dim = "#090c11" if is_dark else "#ebeef5"
     neutral_card = "#151923" if is_dark else "#eef2f8"
@@ -186,11 +200,11 @@ def build_flat_palette(raw: dict, mode: str, tint_strength: float) -> dict:
     return {
         "primary": primary,
         "on_primary": contrast_text(primary),
-        "primary_container": c("primary_container", mix_hex(surface_container_high, primary, 0.28)),
-        "on_primary_container": c("on_primary_container", on_surface),
+        "primary_container": primary_container_raw or mix_hex(surface_container_high, primary, 0.28),
+        "on_primary_container": on_primary_container_raw or on_surface,
         "secondary": secondary,
         "on_secondary": contrast_text(secondary),
-        "secondary_container": c("secondary_container", surface_container_high),
+        "secondary_container": secondary_container_raw or surface_container_high,
         "tertiary": tertiary,
         "on_tertiary": contrast_text(tertiary),
         "background": surface,
@@ -208,11 +222,148 @@ def build_flat_palette(raw: dict, mode: str, tint_strength: float) -> dict:
     }
 
 
+def build_flat_palette(raw: dict, mode: str, tint_strength: float) -> dict:
+    colors = raw.get("colors", {})
+    is_dark = (mode == "dark")
+
+    def c(key: str, fb: str) -> str:
+        return extract_color(colors.get(key), mode, fb)
+
+    primary = c("primary", "#7ab8ff" if is_dark else "#2563eb")
+    secondary = c("secondary", "#b4c8e8" if is_dark else "#475569")
+    tertiary = c("tertiary", "#c6a0f6" if is_dark else "#7c3aed")
+    error = c("error", "#f87171" if is_dark else "#dc2626")
+
+    return build_flat_palette_from_seeds(
+        primary=primary,
+        secondary=secondary,
+        tertiary=tertiary,
+        error=error,
+        primary_container_raw=extract_color(colors.get("primary_container"), mode, "") or None,
+        on_primary_container_raw=extract_color(colors.get("on_primary_container"), mode, "") or None,
+        secondary_container_raw=extract_color(colors.get("secondary_container"), mode, "") or None,
+        mode=mode,
+        tint_strength=tint_strength,
+    )
+
+
 def write_atomic(path: Path, content: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(content, encoding="utf-8")
-    tmp.replace(path)
+    """Atomically write content while preserving symlinks (resolves symlink target first)
+    and avoiding filename collisions via NamedTemporaryFile."""
+    target = path.resolve(strict=False) if path.is_symlink() else path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp_name = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=target.parent,
+            prefix=f".{target.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as fh:
+            tmp_name = fh.name
+            fh.write(content)
+            fh.flush()
+        os.replace(tmp_name, target)
+        tmp_name = None
+    finally:
+        if tmp_name and os.path.exists(tmp_name):
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
+
+
+def replace_marked_block(existing: str, start_marker: str, end_marker: str, block_body: str, legacy_marker: str | None = None) -> str:
+    """Insert or replace a cleanly delimited block without touching user rules outside markers."""
+    full_block = f"{start_marker}\n{block_body.rstrip()}\n{end_marker}\n"
+    if start_marker in existing and end_marker in existing:
+        s_idx = existing.index(start_marker)
+        e_idx = existing.index(end_marker, s_idx) + len(end_marker)
+        while e_idx < len(existing) and existing[e_idx] in ("\r", "\n"):
+            e_idx += 1
+        prefix = existing[:s_idx].rstrip()
+        suffix = existing[e_idx:].lstrip("\r\n")
+        parts = [p for p in (prefix, full_block.rstrip(), suffix.rstrip()) if p]
+        return "\n\n".join(parts) + "\n"
+    if legacy_marker and legacy_marker in existing:
+        prefix = existing.split(legacy_marker)[0].rstrip()
+        return (prefix + "\n\n" if prefix else "") + full_block
+    stripped = existing.rstrip()
+    return (stripped + "\n\n" if stripped else "") + full_block
+
+
+def merge_ini_sections(existing: str, updates_by_section: dict[str, dict[str, str]]) -> str:
+    """Merge key=value pairs into specific INI sections while preserving all unrelated
+    sections, comments, and KDE bracket syntax such as [Colors:Header][Inactive]."""
+    lines = existing.splitlines() if existing else []
+    # Split into [(section_header_or_None, [lines])]
+    blocks: list[tuple[str | None, list[str]]] = []
+    cur_sec: str | None = None
+    cur_lines: list[str] = []
+
+    for ln in lines:
+        s = ln.strip()
+        if s.startswith("[") and s.endswith("]"):
+            blocks.append((cur_sec, cur_lines))
+            cur_sec = s
+            cur_lines = [ln]
+        else:
+            cur_lines.append(ln)
+    blocks.append((cur_sec, cur_lines))
+
+    handled_sections: set[str] = set()
+    new_blocks: list[tuple[str | None, list[str]]] = []
+
+    for sec, sec_lines in blocks:
+        if sec in updates_by_section:
+            handled_sections.add(sec)
+            kv = updates_by_section[sec]
+            seen_keys: set[str] = set()
+            updated_lines: list[str] = []
+            for ln in sec_lines:
+                stripped = ln.strip()
+                if stripped and not stripped.startswith(("#", ";", "[")) and "=" in ln:
+                    key = ln.split("=", 1)[0].strip()
+                    if key in kv:
+                        updated_lines.append(f"{key}={kv[key]}")
+                        seen_keys.add(key)
+                        continue
+                updated_lines.append(ln)
+            # Strip trailing blanks before inserting missing keys in this section
+            trailing_blanks = 0
+            while updated_lines and updated_lines[-1].strip() == "":
+                updated_lines.pop()
+                trailing_blanks += 1
+            for key, val in kv.items():
+                if key not in seen_keys:
+                    updated_lines.append(f"{key}={val}")
+            for _ in range(max(1, trailing_blanks)):
+                updated_lines.append("")
+            new_blocks.append((sec, updated_lines))
+        else:
+            new_blocks.append((sec, sec_lines))
+
+    for sec, kv in updates_by_section.items():
+        if sec not in handled_sections:
+            sec_out = [sec] + [f"{k}={v}" for k, v in kv.items()] + [""]
+            new_blocks.append((sec, sec_out))
+
+    out_lines: list[str] = []
+    for _, blines in new_blocks:
+        out_lines.extend(blines)
+    return "\n".join(out_lines).strip() + "\n"
+
+
+def load_cached_palette() -> dict | None:
+    p = CACHE_DIR / "palette.json"
+    if not p.is_file():
+        return None
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except Exception:
+        return None
 
 
 def sync_quickshell_palette(
@@ -240,12 +391,6 @@ def sync_quickshell_palette(
         "light": light,
     }
     write_atomic(CACHE_DIR / "palette.json", json.dumps(payload, indent=2) + "\n")
-
-    css_lines = [f"@define-color {k} {v};" for k, v in active.items() if isinstance(v, str)]
-    write_atomic(CACHE_DIR / "colors.css", "\n".join(css_lines) + "\n")
-
-    sh_lines = [f'export SHELL_{k.upper()}="{v}"' for k, v in active.items() if isinstance(v, str)]
-    write_atomic(CACHE_DIR / "colors.sh", "\n".join(sh_lines) + "\n")
 
 
 def sync_hyprland(pal: dict) -> None:
@@ -282,8 +427,7 @@ hl.config({{
 
 
 def sync_gtk(pal: dict, mode: str) -> None:
-    gtk_css = f"""/* Auto-generated by Quiet Glass matugen theme sync */
-@define-color accent_color {pal['primary']};
+    common_css = f"""@define-color accent_color {pal['primary']};
 @define-color accent_bg_color {pal['primary']};
 @define-color accent_fg_color {pal['on_primary']};
 
@@ -312,7 +456,7 @@ def sync_gtk(pal: dict, mode: str) -> None:
 @define-color sidebar_backdrop_color {pal['surface']};
 @define-color sidebar_border_color {pal['outline_variant']};
 
-/* Subtle Quiet Glass polish for GTK4 / libadwaita apps (Nautilus, etc.) */
+/* Subtle Quiet Glass polish for GTK / libadwaita apps (Nautilus, etc.) */
 window.background {{
     background-color: @window_bg_color;
     color: @window_fg_color;
@@ -322,46 +466,61 @@ window.background {{
     background-color: alpha(@accent_bg_color, 0.22);
     color: @accent_color;
     border-radius: 10px;
-}}
-"""
-    for ver in ("gtk-3.0", "gtk-4.0"):
-        write_atomic(CONFIG_DIR / ver / "gtk.css", gtk_css)
+}}"""
+
+    # GTK 4 / libadwaita (Nautilus): override CSS custom properties so adw-gtk3-dark
+    # cannot force --accent-blue over our dynamic palette.
+    gtk4_extra = f"""
+
+:root {{
+    --accent-bg-color: {pal['primary']};
+    --accent-fg-color: {pal['on_primary']};
+    --accent-color: {pal['primary']};
+    --destructive-bg-color: {pal['error']};
+    --destructive-fg-color: {pal['on_error']};
+    --window-bg-color: {pal['surface']};
+    --window-fg-color: {pal['on_surface']};
+    --view-bg-color: {pal['surface_dim']};
+    --view-fg-color: {pal['on_surface']};
+    --headerbar-bg-color: {pal['surface_container']};
+    --headerbar-fg-color: {pal['on_surface']};
+    --card-bg-color: {pal['surface_container']};
+    --popover-bg-color: {pal['surface_container_high']};
+    --sidebar-bg-color: {pal['surface_container']};
+    --sidebar-fg-color: {pal['on_surface']};
+}}"""
+
+    for ver, body in (("gtk-3.0", common_css), ("gtk-4.0", common_css + gtk4_extra)):
+        css_path = CONFIG_DIR / ver / "gtk.css"
+        if css_path.exists():
+            existing = css_path.read_text(encoding="utf-8")
+            if GTK_START in existing and GTK_END in existing:
+                new_css = replace_marked_block(existing, GTK_START, GTK_END, body)
+            elif existing.lstrip().startswith("/* Auto-generated by Quiet Glass matugen theme sync */"):
+                # Upgrade legacy auto-generated file cleanly to marked block
+                new_css = f"{GTK_START}\n{body}\n{GTK_END}\n"
+            else:
+                # Preserve user's custom CSS above our managed block
+                new_css = replace_marked_block(existing, GTK_START, GTK_END, body)
+        else:
+            new_css = f"{GTK_START}\n{body}\n{GTK_END}\n"
+        write_atomic(css_path, new_css)
 
     prefer_dark = "1" if mode == "dark" else "0"
     gtk_theme = "adw-gtk3-dark" if mode == "dark" else "adw-gtk3"
-    settings_ini = f"""[Settings]
-gtk-theme-name={gtk_theme}
-gtk-icon-theme-name=QuietGlass
-gtk-cursor-theme-name=Bibata-Modern-Classic
-gtk-cursor-theme-size=24
-gtk-application-prefer-dark-theme={prefer_dark}
-gtk-font-name=Inter 10
-"""
+    settings_updates = {
+        "[Settings]": {
+            "gtk-theme-name": gtk_theme,
+            "gtk-icon-theme-name": "QuietGlass",
+            "gtk-cursor-theme-name": "Bibata-Modern-Classic",
+            "gtk-cursor-theme-size": "24",
+            "gtk-application-prefer-dark-theme": prefer_dark,
+        }
+    }
     for ver in ("gtk-3.0", "gtk-4.0"):
         ini_path = CONFIG_DIR / ver / "settings.ini"
-        if not ini_path.exists():
-            write_atomic(ini_path, settings_ini)
-        else:
-            lines = ini_path.read_text(encoding="utf-8").splitlines()
-            updates = {
-                "gtk-application-prefer-dark-theme": prefer_dark,
-                "gtk-theme-name": gtk_theme,
-                "gtk-icon-theme-name": "QuietGlass",
-                "gtk-cursor-theme-name": "Bibata-Modern-Classic",
-                "gtk-cursor-theme-size": "24",
-            }
-            seen = set()
-            for idx, ln in enumerate(lines):
-                stripped = ln.strip()
-                for key, val in updates.items():
-                    if stripped.startswith(key + "="):
-                        lines[idx] = f"{key}={val}"
-                        seen.add(key)
-                        break
-            for key, val in updates.items():
-                if key not in seen:
-                    lines.append(f"{key}={val}")
-            write_atomic(ini_path, "\n".join(lines) + "\n")
+        existing_ini = ini_path.read_text(encoding="utf-8") if ini_path.exists() else "[Settings]\ngtk-font-name=Inter 10\n"
+        write_atomic(ini_path, merge_ini_sections(existing_ini, settings_updates))
 
     if shutil.which("gsettings"):
         scheme_val = "prefer-dark" if mode == "dark" else "prefer-light"
@@ -380,28 +539,29 @@ def sync_qt_kde(pal: dict) -> None:
     def argb(hex_c: str, alpha: str = "ff") -> str:
         return f"#{alpha}{hex_no_hash(hex_c)}"
 
-    # qt6ct strictly expects 8-digit #AARRGGBB entries (21 QPalette::ColorRole slots)
+    # High-contrast BrightText against Dark (#ffffff always contrasts cleanly with dark roles)
+    bright_text = "#ffffff"
+
+    # qt6ct expects 8-digit #AARRGGBB entries (22 QPalette::ColorRole slots in Qt 6.6+/6.12,
+    # ending with PlaceholderText [20] and Accent [21])
     qt6ct_scheme = f"""[ColorScheme]
-active_colors={argb(pal['on_surface'])}, {argb(pal['surface_container'])}, {argb(pal['surface_container_highest'])}, {argb(pal['surface_container_high'])}, {argb(pal['surface_dim'])}, {argb(pal['outline_variant'])}, {argb(pal['on_surface'])}, {argb(pal['on_primary'])}, {argb(pal['on_surface'])}, {argb(pal['surface_dim'])}, {argb(pal['surface'])}, {argb(pal['surface_dim'])}, {argb(pal['primary'])}, {argb(pal['on_primary'])}, {argb(pal['primary'])}, {argb(pal['tertiary'])}, {argb(pal['surface_container'])}, {argb(pal['surface'])}, {argb(pal['surface_container_high'])}, {argb(pal['on_surface'])}, {argb(pal['on_surface_variant'], '99')}
-disabled_colors={argb(pal['outline'])}, {argb(pal['surface_container'])}, {argb(pal['surface_container_highest'])}, {argb(pal['surface_container_high'])}, {argb(pal['surface_dim'])}, {argb(pal['outline_variant'])}, {argb(pal['outline'])}, {argb(pal['on_primary'])}, {argb(pal['outline'])}, {argb(pal['surface_dim'])}, {argb(pal['surface'])}, {argb(pal['surface_dim'])}, {argb(pal['outline_variant'])}, {argb(pal['outline'])}, {argb(pal['primary'])}, {argb(pal['tertiary'])}, {argb(pal['surface_container'])}, {argb(pal['surface'])}, {argb(pal['surface_container_high'])}, {argb(pal['on_surface'])}, {argb(pal['outline'], '80')}
-inactive_colors={argb(pal['on_surface'])}, {argb(pal['surface_container'])}, {argb(pal['surface_container_highest'])}, {argb(pal['surface_container_high'])}, {argb(pal['surface_dim'])}, {argb(pal['outline_variant'])}, {argb(pal['on_surface'])}, {argb(pal['on_primary'])}, {argb(pal['on_surface'])}, {argb(pal['surface_dim'])}, {argb(pal['surface'])}, {argb(pal['surface_dim'])}, {argb(pal['primary_container'])}, {argb(pal['on_primary_container'])}, {argb(pal['primary'])}, {argb(pal['tertiary'])}, {argb(pal['surface_container'])}, {argb(pal['surface'])}, {argb(pal['surface_container_high'])}, {argb(pal['on_surface'])}, {argb(pal['on_surface_variant'], '99')}
+active_colors={argb(pal['on_surface'])}, {argb(pal['surface_container'])}, {argb(pal['surface_container_highest'])}, {argb(pal['surface_container_high'])}, {argb(pal['surface_dim'])}, {argb(pal['outline_variant'])}, {argb(pal['on_surface'])}, {argb(bright_text)}, {argb(pal['on_surface'])}, {argb(pal['surface_dim'])}, {argb(pal['surface'])}, {argb(pal['surface_dim'])}, {argb(pal['primary'])}, {argb(pal['on_primary'])}, {argb(pal['primary'])}, {argb(pal['tertiary'])}, {argb(pal['surface_container'])}, {argb(pal['surface'])}, {argb(pal['surface_container_high'])}, {argb(pal['on_surface'])}, {argb(pal['on_surface_variant'], '99')}, {argb(pal['primary'])}
+disabled_colors={argb(pal['outline'])}, {argb(pal['surface_container'])}, {argb(pal['surface_container_highest'])}, {argb(pal['surface_container_high'])}, {argb(pal['surface_dim'])}, {argb(pal['outline_variant'])}, {argb(pal['outline'])}, {argb(bright_text)}, {argb(pal['outline'])}, {argb(pal['surface_dim'])}, {argb(pal['surface'])}, {argb(pal['surface_dim'])}, {argb(pal['outline_variant'])}, {argb(pal['outline'])}, {argb(pal['primary'])}, {argb(pal['tertiary'])}, {argb(pal['surface_container'])}, {argb(pal['surface'])}, {argb(pal['surface_container_high'])}, {argb(pal['on_surface'])}, {argb(pal['outline'], '80')}, {argb(pal['outline_variant'])}
+inactive_colors={argb(pal['on_surface'])}, {argb(pal['surface_container'])}, {argb(pal['surface_container_highest'])}, {argb(pal['surface_container_high'])}, {argb(pal['surface_dim'])}, {argb(pal['outline_variant'])}, {argb(pal['on_surface'])}, {argb(bright_text)}, {argb(pal['on_surface'])}, {argb(pal['surface_dim'])}, {argb(pal['surface'])}, {argb(pal['surface_dim'])}, {argb(pal['primary_container'])}, {argb(pal['on_primary_container'])}, {argb(pal['primary'])}, {argb(pal['tertiary'])}, {argb(pal['surface_container'])}, {argb(pal['surface'])}, {argb(pal['surface_container_high'])}, {argb(pal['on_surface'])}, {argb(pal['on_surface_variant'], '99')}, {argb(pal['primary'])}
 """
     write_atomic(CONFIG_DIR / "qt6ct" / "colors" / "matugen.conf", qt6ct_scheme)
 
-    # Dynamic Quiet Glass Qt6 stylesheet for Dolphin & Qt6 apps
+    # Refined Quiet Glass Qt6 stylesheet: avoid broad QWidget background/font overrides
+    # and invalid QAbstractScrollArea::viewport subcontrols.
     qss = f"""/* Auto-generated by Quiet Glass matugen theme sync */
 QWidget {{
-    background-color: {pal['surface']};
-    color: {pal['on_surface']};
-    font-family: "Inter";
-    font-size: 10pt;
-    font-weight: 400;
     selection-background-color: {pal['primary']};
     selection-color: {pal['on_primary']};
 }}
 
 QMainWindow, QDialog {{
     background-color: {pal['surface']};
+    color: {pal['on_surface']};
 }}
 
 QToolBar {{
@@ -457,22 +617,12 @@ QLineEdit:focus, QComboBox:focus {{
     background-color: {pal['surface_dim']};
 }}
 
-QAbstractItemView, QTreeView, QListView, QTableView,
-QGraphicsView, QScrollArea, KItemListContainer, DolphinViewContainer, DolphinView {{
+QAbstractItemView, QTreeView, QListView, QTableView, QGraphicsView {{
     background-color: {pal['surface_dim']};
     alternate-background-color: {pal['surface']};
     color: {pal['on_surface']};
     border: none;
     outline: none;
-}}
-
-QGraphicsView::viewport, QAbstractScrollArea::viewport {{
-    background-color: {pal['surface_dim']};
-    color: {pal['on_surface']};
-}}
-
-QWidget#dolphinViewContainer, QWidget#viewContainer {{
-    background-color: {pal['surface_dim']};
 }}
 
 QTabWidget::pane {{
@@ -498,7 +648,6 @@ QTabBar::tab:selected {{
 QDockWidget {{
     background-color: {pal['surface_container']};
     color: {pal['on_surface_variant']};
-    titlebar-close-icon: none;
 }}
 
 QDockWidget::title {{
@@ -591,92 +740,108 @@ QToolTip {{
 """
     write_atomic(CONFIG_DIR / "qt6ct" / "qss" / "quiet-glass.qss", qss)
 
-    kde_colors = f"""[General]
-ColorScheme=QuietGlass
-Name=Quiet Glass Dynamic
-font=Inter,10,-1,5,50,0,0,0,0,0
-fixed=JetBrainsMono Nerd Font,10,-1,5,50,0,0,0,0,0
-menuFont=Inter,10,-1,5,50,0,0,0,0,0
-smallestReadableFont=Inter,8,-1,5,50,0,0,0,0,0
-toolBarFont=Inter,10,-1,5,50,0,0,0,0,0
+    kde_sections: dict[str, dict[str, str]] = {
+        "[General]": {
+            "ColorScheme": "QuietGlass",
+            "Name": "Quiet Glass Dynamic",
+        },
+        "[Icons]": {
+            "Theme": "QuietGlass",
+        },
+        "[Colors:Window]": {
+            "BackgroundNormal": rgb_tuple(pal["surface"]),
+            "BackgroundAlternate": rgb_tuple(pal["surface_container"]),
+            "ForegroundNormal": rgb_tuple(pal["on_surface"]),
+            "ForegroundInactive": rgb_tuple(pal["on_surface_variant"]),
+            "ForegroundActive": rgb_tuple(pal["primary"]),
+            "ForegroundLink": rgb_tuple(pal["primary"]),
+            "DecorationFocus": rgb_tuple(pal["primary"]),
+            "DecorationHover": rgb_tuple(pal["primary"]),
+        },
+        "[Colors:View]": {
+            "BackgroundNormal": rgb_tuple(pal["surface_dim"]),
+            "BackgroundAlternate": rgb_tuple(pal["surface_container"]),
+            "ForegroundNormal": rgb_tuple(pal["on_surface"]),
+            "ForegroundInactive": rgb_tuple(pal["on_surface_variant"]),
+            "ForegroundActive": rgb_tuple(pal["primary"]),
+            "ForegroundLink": rgb_tuple(pal["primary"]),
+            "DecorationFocus": rgb_tuple(pal["primary"]),
+            "DecorationHover": rgb_tuple(pal["primary"]),
+        },
+        "[Colors:Button]": {
+            "BackgroundNormal": rgb_tuple(pal["surface_container_high"]),
+            "BackgroundAlternate": rgb_tuple(pal["surface_container"]),
+            "ForegroundNormal": rgb_tuple(pal["on_surface"]),
+            "ForegroundInactive": rgb_tuple(pal["on_surface_variant"]),
+            "DecorationFocus": rgb_tuple(pal["primary"]),
+            "DecorationHover": rgb_tuple(pal["primary"]),
+        },
+        "[Colors:Selection]": {
+            "BackgroundNormal": rgb_tuple(pal["primary"]),
+            "BackgroundAlternate": rgb_tuple(pal["primary_container"]),
+            "ForegroundNormal": rgb_tuple(pal["on_primary"]),
+            "ForegroundInactive": rgb_tuple(pal["on_primary_container"]),
+            "DecorationFocus": rgb_tuple(pal["primary"]),
+            "DecorationHover": rgb_tuple(pal["primary"]),
+        },
+        "[Colors:Tooltip]": {
+            "BackgroundNormal": rgb_tuple(pal["surface_container_highest"]),
+            "ForegroundNormal": rgb_tuple(pal["on_surface"]),
+        },
+        "[Colors:Header]": {
+            "BackgroundNormal": rgb_tuple(pal["surface_container"]),
+            "BackgroundAlternate": rgb_tuple(pal["surface"]),
+            "ForegroundNormal": rgb_tuple(pal["on_surface"]),
+            "ForegroundInactive": rgb_tuple(pal["on_surface_variant"]),
+        },
+        "[Colors:Header][Inactive]": {
+            "BackgroundNormal": rgb_tuple(pal["surface"]),
+            "ForegroundNormal": rgb_tuple(pal["on_surface_variant"]),
+        },
+        "[WM]": {
+            "activeBackground": rgb_tuple(pal["surface_container"]),
+            "activeForeground": rgb_tuple(pal["on_surface"]),
+            "inactiveBackground": rgb_tuple(pal["surface"]),
+            "inactiveForeground": rgb_tuple(pal["on_surface_variant"]),
+        },
+    }
 
-[Icons]
-Theme=QuietGlass
+    # Standalone QuietGlass.colors scheme file
+    standalone_sections = dict(kde_sections)
+    standalone_sections["[General]"] = {
+        **kde_sections["[General]"],
+        "font": "Inter,10,-1,5,50,0,0,0,0,0",
+        "fixed": "JetBrainsMono Nerd Font,10,-1,5,50,0,0,0,0,0",
+        "menuFont": "Inter,10,-1,5,50,0,0,0,0,0",
+        "smallestReadableFont": "Inter,8,-1,5,50,0,0,0,0,0",
+        "toolBarFont": "Inter,10,-1,5,50,0,0,0,0,0",
+    }
+    write_atomic(
+        HOME / ".local" / "share" / "color-schemes" / "QuietGlass.colors",
+        merge_ini_sections("", standalone_sections),
+    )
 
-[Colors:Window]
-BackgroundNormal={rgb_tuple(pal['surface'])}
-BackgroundAlternate={rgb_tuple(pal['surface_container'])}
-ForegroundNormal={rgb_tuple(pal['on_surface'])}
-ForegroundInactive={rgb_tuple(pal['on_surface_variant'])}
-ForegroundActive={rgb_tuple(pal['primary'])}
-ForegroundLink={rgb_tuple(pal['primary'])}
-DecorationFocus={rgb_tuple(pal['primary'])}
-DecorationHover={rgb_tuple(pal['primary'])}
-
-[Colors:View]
-BackgroundNormal={rgb_tuple(pal['surface_dim'])}
-BackgroundAlternate={rgb_tuple(pal['surface_container'])}
-ForegroundNormal={rgb_tuple(pal['on_surface'])}
-ForegroundInactive={rgb_tuple(pal['on_surface_variant'])}
-ForegroundActive={rgb_tuple(pal['primary'])}
-ForegroundLink={rgb_tuple(pal['primary'])}
-DecorationFocus={rgb_tuple(pal['primary'])}
-DecorationHover={rgb_tuple(pal['primary'])}
-
-[Colors:Button]
-BackgroundNormal={rgb_tuple(pal['surface_container_high'])}
-BackgroundAlternate={rgb_tuple(pal['surface_container'])}
-ForegroundNormal={rgb_tuple(pal['on_surface'])}
-ForegroundInactive={rgb_tuple(pal['on_surface_variant'])}
-DecorationFocus={rgb_tuple(pal['primary'])}
-DecorationHover={rgb_tuple(pal['primary'])}
-
-[Colors:Selection]
-BackgroundNormal={rgb_tuple(pal['primary'])}
-BackgroundAlternate={rgb_tuple(pal['primary_container'])}
-ForegroundNormal={rgb_tuple(pal['on_primary'])}
-ForegroundInactive={rgb_tuple(pal['on_primary_container'])}
-DecorationFocus={rgb_tuple(pal['primary'])}
-DecorationHover={rgb_tuple(pal['primary'])}
-
-[Colors:Tooltip]
-BackgroundNormal={rgb_tuple(pal['surface_container_highest'])}
-ForegroundNormal={rgb_tuple(pal['on_surface'])}
-
-[Colors:Header]
-BackgroundNormal={rgb_tuple(pal['surface_container'])}
-BackgroundAlternate={rgb_tuple(pal['surface'])}
-ForegroundNormal={rgb_tuple(pal['on_surface'])}
-ForegroundInactive={rgb_tuple(pal['on_surface_variant'])}
-
-[Colors:Header][Inactive]
-BackgroundNormal={rgb_tuple(pal['surface'])}
-ForegroundNormal={rgb_tuple(pal['on_surface_variant'])}
-
-[WM]
-activeBackground={rgb_tuple(pal['surface_container'])}
-activeForeground={rgb_tuple(pal['on_surface'])}
-inactiveBackground={rgb_tuple(pal['surface'])}
-inactiveForeground={rgb_tuple(pal['on_surface_variant'])}
-"""
-    write_atomic(HOME / ".local" / "share" / "color-schemes" / "QuietGlass.colors", kde_colors)
-    write_atomic(CONFIG_DIR / "kdeglobals", kde_colors)
+    # Merge into ~/.config/kdeglobals without destroying unrelated user KDE settings
+    kdeglobals_path = CONFIG_DIR / "kdeglobals"
+    existing_kde = kdeglobals_path.read_text(encoding="utf-8") if kdeglobals_path.exists() else ""
+    write_atomic(kdeglobals_path, merge_ini_sections(existing_kde, kde_sections))
 
 
 def sync_folder_icons(pal: dict, mode: str) -> None:
-    """Generates a sleek, macOS/COSMIC-inspired rounded Quiet Glass SVG folder
-    icon theme dynamically tinted by the active wallpaper palette, inheriting
-    breeze-dark/breeze for all toolbar and app icons."""
+    """Generates Quiet Glass rounded SVG folder icon theme tinted by the active accent."""
     is_dark = (mode == "dark")
     accent = pal["primary"]
     back_fill = mix_hex(accent, "#0b0d13" if is_dark else "#1e293b", 0.36 if is_dark else 0.25)
-    front_top = mix_hex(accent, "#ffffff" if is_dark else "#ffffff", 0.10 if is_dark else 0.04)
+    front_top = mix_hex(accent, "#ffffff", 0.10 if is_dark else 0.04)
     front_bot = mix_hex(accent, "#0b0d13", 0.16 if is_dark else 0.12)
     glyph_col = mix_hex(pal["on_primary"], accent, 0.22)
-    highlight = "rgba(255,255,255,0.28)"
 
     def make_folder_svg(glyph_path: str = "") -> str:
-        glyph_block = f'<g fill="none" stroke="{glyph_col}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" opacity="0.82">{glyph_path}</g>' if glyph_path else ""
+        glyph_block = (
+            f'<g fill="none" stroke="{glyph_col}" stroke-width="2.4" stroke-linecap="round" '
+            f'stroke-linejoin="round" opacity="0.82">{glyph_path}</g>'
+            if glyph_path else ""
+        )
         return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
   <defs>
     <linearGradient id="fg" x1="0" y1="0" x2="0" y2="1">
@@ -688,8 +853,8 @@ def sync_folder_icons(pal: dict, mode: str) -> None:
   <path d="M8 14C8 10.686 10.686 8 14 8H24.6C26.4 8 28.1 8.8 29.2 10.2L32.4 14H50C53.314 14 56 16.686 56 20V48C56 51.314 53.314 54 50 54H14C10.686 54 8 51.314 8 48V14Z" fill="{back_fill}"/>
   <!-- Front frosted plate -->
   <rect x="6" y="19" width="52" height="36" rx="7" fill="url(#fg)"/>
-  <!-- Subtle top hairline specular edge -->
-  <path d="M13 20H51" stroke="{highlight}" stroke-width="1.2" stroke-linecap="round"/>
+  <!-- Subtle top hairline specular edge (SVG 1.1 compliant for QSvgRenderer) -->
+  <path d="M13 20H51" stroke="#ffffff" stroke-opacity="0.28" stroke-width="1.2" stroke-linecap="round"/>
   {glyph_block}
 </svg>
 """
@@ -751,7 +916,6 @@ Type=Scalable
         for name, glyph in glyphs.items():
             write_atomic(d / f"{name}.svg", make_folder_svg(glyph))
 
-    # Clear KDE icon cache so Dolphin picks up fresh dynamic folder colors on reopen
     for cache_file in (HOME / ".cache").glob("icon-cache.kcache*"):
         try:
             cache_file.unlink()
@@ -781,7 +945,6 @@ def sync_firefox(pal: dict, mode: str) -> None:
 """
     write_atomic(CACHE_DIR / "firefox-colors.css", ff_css)
 
-    # Sync directly into every Firefox profile chrome/ directory (avoids Firefox file:// @import restrictions)
     for base in (CONFIG_DIR / "mozilla" / "firefox", HOME / ".mozilla" / "firefox"):
         if not base.is_dir():
             continue
@@ -794,13 +957,11 @@ def sync_kitty(pal: dict, mode: str, tint_strength: float) -> None:
     is_dark = (mode == "dark")
     accent = pal["primary"]
 
-    # Clean Quiet Glass terminal canvas driven by Config.appearance.tintStrength
     bg_tint = max(0.0, min(0.35, tint_strength)) if is_dark else max(0.0, min(0.18, tint_strength * 0.5))
     bg = mix_hex("#0d1017" if is_dark else "#f7f9fc", accent, bg_tint)
     fg = "#e6edf3" if is_dark else "#151923"
     opacity = "0.90" if is_dark else "0.94"
 
-    # Perceptually balanced semantic ANSI colors gently harmonized with wallpaper accent
     if is_dark:
         c0 = mix_hex("#1c212b", accent, 0.08)
         c8 = mix_hex("#636e82", accent, 0.10)
@@ -903,11 +1064,13 @@ color15 {c15}
         if "colors.conf" not in existing:
             write_atomic(kitty_conf, existing.rstrip() + "\ninclude colors.conf\n")
 
-    subprocess.run(["pkill", "-USR1", "-x", "kitty"], capture_output=True)
+    if shutil.which("pkill"):
+        subprocess.run(["pkill", "-USR1", "-x", "kitty"], capture_output=True)
 
 
 def sync_shell_cli(pal: dict, mode: str) -> None:
-    """Syncs Fish syntax + FZF palette, Starship [palettes.quiet_glass], and btop theme."""
+    """Syncs Fish syntax + FZF palette (reloaded safely via stamp file in fish_prompt,
+    never sending SIGUSR2 to non-interactive fish), Starship [palettes.quiet_glass], and btop."""
     is_dark = (mode == "dark")
     primary = hex_no_hash(pal["primary"])
     secondary = hex_no_hash(pal["secondary"])
@@ -915,12 +1078,10 @@ def sync_shell_cli(pal: dict, mode: str) -> None:
     text = hex_no_hash(pal["on_surface"])
     muted = hex_no_hash(pal["outline"])
     error = hex_no_hash(pal["error"])
-    bg = hex_no_hash(pal["surface"])
     elev = hex_no_hash(pal["surface_container_high"])
     border = hex_no_hash(pal["outline_variant"])
-    on_pri = hex_no_hash(pal["on_primary"])
 
-    # 1. Fish syntax colors + FZF palette (live-reloaded via SIGUSR2)
+    # 1. Fish syntax colors + FZF palette + stamp file (zero signals to non-interactive fish!)
     fish_colors = f"""# Auto-generated by Quiet Glass matugen theme sync
 set -g fish_color_normal {text}
 set -g fish_color_command {primary} --bold
@@ -953,13 +1114,11 @@ set -gx FZF_DEFAULT_OPTS "\\
   --color=marker:#{secondary},spinner:#{primary},header:#{muted},border:#{border}"
 """
     write_atomic(CACHE_DIR / "fish-colors.fish", fish_colors)
-    subprocess.run(["pkill", "-USR2", "-x", "fish"], capture_output=True)
+    write_atomic(CACHE_DIR / "fish-colors.stamp", f"{time.time_ns()}\n")
 
-    # 2. Starship dynamic [palettes.quiet_glass] block
+    # 2. Starship dynamic [palettes.quiet_glass] block with explicit START/END markers
     starship_path = CONFIG_DIR / "starship.toml"
-    marker = "# --- QUIET GLASS DYNAMIC PALETTE (AUTO-UPDATED BY apply-theme.py) ---"
-    palette_block = f"""{marker}
-[palettes.quiet_glass]
+    palette_body = f"""[palettes.quiet_glass]
 primary = "{pal['primary']}"
 secondary = "{pal['secondary']}"
 tertiary = "{pal['tertiary']}"
@@ -967,15 +1126,12 @@ text = "{pal['on_surface']}"
 muted = "{pal['outline']}"
 error = "{pal['error']}"
 success = "{'#4ade80' if is_dark else '#16a34a'}"
-warning = "{'#fbbf24' if is_dark else '#d97706'}"
-"""
+warning = "{'#fbbf24' if is_dark else '#d97706'}" """.rstrip()
+
     if starship_path.exists():
         existing = starship_path.read_text(encoding="utf-8")
-        if marker in existing:
-            prefix = existing.split(marker)[0].rstrip() + "\n\n"
-            write_atomic(starship_path, prefix + palette_block)
-        else:
-            write_atomic(starship_path, existing.rstrip() + "\n\n" + palette_block)
+        updated = replace_marked_block(existing, STARSHIP_START, STARSHIP_END, palette_body, legacy_marker=STARSHIP_LEGACY)
+        write_atomic(starship_path, updated)
 
     # 3. Matching btop Quiet Glass theme
     btop_theme = f"""# Auto-generated by Quiet Glass matugen theme sync
@@ -1023,13 +1179,27 @@ theme[upload_end]="{pal['error']}"
     btop_conf = CONFIG_DIR / "btop" / "btop.conf"
     if not btop_conf.exists():
         write_atomic(btop_conf, 'color_theme = "quiet-glass"\ntheme_background = False\nrounded_corners = True\n')
+    else:
+        btxt = btop_conf.read_text(encoding="utf-8")
+        if re.search(r'^\s*color_theme\s*=', btxt, re.M):
+            btxt_new = re.sub(r'^\s*color_theme\s*=.*$', 'color_theme = "quiet-glass"', btxt, count=1, flags=re.M)
+            if btxt_new != btxt:
+                write_atomic(btop_conf, btxt_new)
+        else:
+            write_atomic(btop_conf, btxt.rstrip() + '\ncolor_theme = "quiet-glass"\n')
 
 
 def sync_hyprlock(image: str, pal: dict, mode: str) -> None:
+    # Reject/sanitize newlines and '#' which inject directives or truncate paths in hyprlock.conf
+    if "\n" in image or "\r" in image:
+        raise ValueError("Refusing wallpaper path containing newline characters")
+    safe_wallpaper = "" if "#" in image else image
+
     is_dark = (mode == "dark")
     surface_alpha = "bf" if is_dark else "cc"
+    placeholder_hex = hex_no_hash(pal["on_surface_variant"])
     hyprlock_colors = f"""# Auto-generated by Quiet Glass matugen theme sync
-$wallpaper = {image}
+$wallpaper = {safe_wallpaper}
 $bg_solid = {hex_to_rgba_hypr(pal['surface_dim'], 'ff')}
 $surface_glass = {hex_to_rgba_hypr(pal['surface_container'], surface_alpha)}
 $accent = {hex_to_rgba_hypr(pal['primary'], 'ff')}
@@ -1037,6 +1207,7 @@ $accent_border = {hex_to_rgba_hypr(pal['primary'], 'aa')}
 $text_primary = {hex_to_rgba_hypr(pal['on_surface'], 'ff')}
 $text_secondary = {hex_to_rgba_hypr(pal['on_surface_variant'], 'dd')}
 $text_muted = {hex_to_rgba_hypr(pal['outline'], 'cc')}
+$placeholder_hex = {placeholder_hex}
 $danger = {hex_to_rgba_hypr(pal['error'], 'ff')}
 $warning = rgba(fbbf24ff)
 """
@@ -1050,30 +1221,94 @@ def main() -> int:
     parser.add_argument("--scheme", default="scheme-tonal-spot")
     parser.add_argument("--source-index", type=int, default=0)
     parser.add_argument("--tint", type=float, default=0.08)
+    parser.add_argument("--tint-only", action="store_true", help="Skip matugen & SVG icon regeneration when only tint changed")
     args = parser.parse_args()
 
     img = os.path.expanduser(args.image)
+    if "\n" in img or "\r" in img:
+        print(json.dumps({"ok": False, "error": "Invalid wallpaper path (contains newline)"}))
+        return 1
     if not os.path.isfile(img):
         print(json.dumps({"ok": False, "error": f"Image not found: {img}"}))
         return 1
 
+    prev_cached = load_cached_palette()
     try:
-        raw, used_idx, sources = run_matugen(img, args.mode, args.scheme, max(0, args.source_index))
-        dark_pal = build_flat_palette(raw, "dark", args.tint)
-        light_pal = build_flat_palette(raw, "light", args.tint)
+        can_reuse_cache = (
+            args.tint_only
+            and prev_cached is not None
+            and prev_cached.get("image") == img
+            and prev_cached.get("scheme") == args.scheme
+            and isinstance(prev_cached.get("dark"), dict)
+            and isinstance(prev_cached.get("light"), dict)
+        )
+
+        if can_reuse_cache:
+            used_idx = int(prev_cached.get("sourceIndex", 0))
+            sources = list(prev_cached.get("sourceColors") or [])
+            d_prev = prev_cached["dark"]
+            l_prev = prev_cached["light"]
+            dark_pal = build_flat_palette_from_seeds(
+                d_prev.get("primary", "#7ab8ff"),
+                d_prev.get("secondary", "#b4c8e8"),
+                d_prev.get("tertiary", "#c6a0f6"),
+                d_prev.get("error", "#f87171"),
+                d_prev.get("primary_container"),
+                d_prev.get("on_primary_container"),
+                d_prev.get("secondary_container"),
+                "dark",
+                args.tint,
+            )
+            light_pal = build_flat_palette_from_seeds(
+                l_prev.get("primary", "#2563eb"),
+                l_prev.get("secondary", "#475569"),
+                l_prev.get("tertiary", "#7c3aed"),
+                l_prev.get("error", "#dc2626"),
+                l_prev.get("primary_container"),
+                l_prev.get("on_primary_container"),
+                l_prev.get("secondary_container"),
+                "light",
+                args.tint,
+            )
+        else:
+            raw, used_idx, sources = run_matugen(img, args.mode, args.scheme, max(0, args.source_index))
+            dark_pal = build_flat_palette(raw, "dark", args.tint)
+            light_pal = build_flat_palette(raw, "light", args.tint)
+
         active = dark_pal if args.mode == "dark" else light_pal
 
-        sync_quickshell_palette(img, args.mode, args.scheme, used_idx, sources, dark_pal, light_pal)
-        sync_hyprland(active)
-        sync_hyprlock(img, active, args.mode)
-        sync_gtk(active, args.mode)
-        sync_qt_kde(active)
-        sync_folder_icons(active, args.mode)
-        sync_firefox(active, args.mode)
-        sync_kitty(active, args.mode, args.tint)
-        sync_shell_cli(active, args.mode)
+        # Skip rebuilding all 64 SVGs + icon caches if tint-only or accent+mode unchanged
+        icons_need_regen = not args.tint_only
+        if icons_need_regen and prev_cached is not None:
+            prev_mode = prev_cached.get("mode")
+            prev_accent = prev_cached.get("accent")
+            icon_index = HOME / ".local" / "share" / "icons" / "QuietGlass" / "index.theme"
+            if prev_mode == args.mode and prev_accent == active["primary"] and icon_index.is_file():
+                # Still regenerate if existing folder.svg has legacy rgba() stroke
+                sample_svg = HOME / ".local" / "share" / "icons" / "QuietGlass" / "places" / "scalable" / "folder.svg"
+                if sample_svg.is_file() and 'stroke="rgba(' not in sample_svg.read_text(encoding="utf-8", errors="ignore"):
+                    icons_need_regen = False
 
-        print(json.dumps({
+        warnings: list[str] = []
+
+        def run_step(label: str, fn) -> None:
+            try:
+                fn()
+            except Exception as step_exc:
+                warnings.append(f"{label}: {step_exc}")
+
+        run_step("quickshell", lambda: sync_quickshell_palette(img, args.mode, args.scheme, used_idx, sources, dark_pal, light_pal))
+        run_step("hyprland", lambda: sync_hyprland(active))
+        run_step("hyprlock", lambda: sync_hyprlock(img, active, args.mode))
+        run_step("gtk", lambda: sync_gtk(active, args.mode))
+        run_step("qt_kde", lambda: sync_qt_kde(active))
+        if icons_need_regen:
+            run_step("icons", lambda: sync_folder_icons(active, args.mode))
+        run_step("firefox", lambda: sync_firefox(active, args.mode))
+        run_step("kitty", lambda: sync_kitty(active, args.mode, args.tint))
+        run_step("shell_cli", lambda: sync_shell_cli(active, args.mode))
+
+        out = {
             "ok": True,
             "accent": active["primary"],
             "secondary": active["secondary"],
@@ -1082,7 +1317,11 @@ def main() -> int:
             "error": active["error"],
             "sourceIndex": used_idx,
             "sourceCount": len(sources),
-        }))
+            "iconsRegenerated": icons_need_regen,
+        }
+        if warnings:
+            out["warnings"] = warnings
+        print(json.dumps(out))
         return 0
     except Exception as exc:
         print(json.dumps({"ok": False, "error": str(exc)}))

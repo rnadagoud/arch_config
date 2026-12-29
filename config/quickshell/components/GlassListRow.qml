@@ -64,7 +64,7 @@ Item {
         Text {
             visible: root.iconText.length > 0
             text: root.iconText
-            font.family: Theme.fontMono
+            font.family: Theme.fontIcon
             font.pixelSize: Theme.fontBody
             color: root.active ? Theme.accent : Theme.textSecondary
         }

@@ -11,7 +11,6 @@ Item {
     property bool active: false
     property bool compact: false
     property bool danger: false
-    property bool enabled: true
 
     signal clicked()
 
@@ -95,6 +94,8 @@ Item {
         Text {
             visible: root.text.length > 0
             text: root.text
+            textFormat: Text.PlainText
+            elide: Text.ElideRight
             font.family: Theme.fontSans
             font.pixelSize: root.compact ? Theme.fontCaption : Theme.fontBody
             font.weight: Font.Medium

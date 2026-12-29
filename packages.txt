@@ -5,6 +5,8 @@ qt6-declarative
 qt6-wayland
 qt6-svg
 qt6-5compat
+qt6-imageformats
+kimageformats
 
 # Hyprland Ecosystem
 hyprland
@@ -16,8 +18,9 @@ hyprpicker
 xdg-desktop-portal-hyprland
 xdg-desktop-portal-gtk
 
-# Display Manager
+# Display Manager & Cursor Plumbing
 sddm
+xorg-xsetroot
 
 # Dynamic Theming & App Cohesion
 matugen
@@ -25,6 +28,7 @@ qt6ct
 adw-gtk-theme
 gnome-keyring
 libsecret
+libnotify
 
 # Audio, Media, Network, Bluetooth
 pipewire
@@ -36,13 +40,19 @@ networkmanager
 bluez
 bluez-utils
 
-# Clipboard, Screenshots & Utilities
+# Clipboard, Screenshots, Archives & Utilities
 wl-clipboard
 cliphist
 grim
 slurp
 satty
 python
+git
+neovim
+less
+man-db
+unzip
+7zip
 
 # Fonts
 inter-font

@@ -17,11 +17,177 @@ Singleton {
         { id: "randomwall", name: "Random Wallpaper", subtitle: "Switch to a random wallpaper and resync colors", icon: "󰒟", keywords: "random wallpaper background" },
         { id: "darkmode", name: "Toggle Dark / Light Glass", subtitle: "Switch between Dark Glass and Light Frost", icon: "󰔎", keywords: "dark light theme mode" },
         { id: "reloadwm", name: "Reload Hyprland", subtitle: "Apply Lua config changes immediately", icon: "󰑐", keywords: "reload hyprland wm" },
-        { id: "restartqs", name: "Restart Quickshell", subtitle: "Cleanly restart the desktop shell", icon: "󰜉", keywords: "restart quickshell shell reload" },
+        { id: "restartqs", name: "Restart Quickshell", subtitle: "Cleanly restart the desktop shell via systemd", icon: "󰜉", keywords: "restart quickshell shell reload" },
         { id: "lock", name: "Lock Screen", subtitle: "Lock current Wayland session", icon: "󰌾", keywords: "lock session screen" },
         { id: "powermenu", name: "Power Menu", subtitle: "Sleep, hibernate, reboot, UEFI, power off", icon: "󰐥", keywords: "power shutdown reboot sleep hibernate logout bios" },
         { id: "suspend", name: "Suspend System", subtitle: "Put desktop to sleep", icon: "󰤄", keywords: "sleep suspend power" }
     ]
+
+    // Safe recursive-descent math evaluator (zero dynamic code evaluation / new Function)
+    function _evalSafeMath(input: string): real {
+        let pos = 0;
+        const len = input.length;
+
+        function skipWs(): void {
+            while (pos < len && /\s/.test(input.charAt(pos)))
+                pos++;
+        }
+
+        function parseExpr(): real {
+            let val = parseTerm();
+            while (true) {
+                skipWs();
+                const ch = pos < len ? input.charAt(pos) : "";
+                if (ch === "+") {
+                    pos++;
+                    val += parseTerm();
+                } else if (ch === "-") {
+                    pos++;
+                    val -= parseTerm();
+                } else {
+                    break;
+                }
+            }
+            return val;
+        }
+
+        function parseTerm(): real {
+            let val = parseUnary();
+            while (true) {
+                skipWs();
+                const ch = pos < len ? input.charAt(pos) : "";
+                if (ch === "*") {
+                    pos++;
+                    val *= parseUnary();
+                } else if (ch === "/") {
+                    pos++;
+                    val /= parseUnary();
+                } else if (ch === "%") {
+                    pos++;
+                    val %= parseUnary();
+                } else {
+                    break;
+                }
+            }
+            return val;
+        }
+
+        function parseUnary(): real {
+            skipWs();
+            const ch = pos < len ? input.charAt(pos) : "";
+            if (ch === "+") {
+                pos++;
+                return parseUnary();
+            }
+            if (ch === "-") {
+                pos++;
+                // Standard math precedence: -2^2 === -(2^2) === -4
+                return -parsePower();
+            }
+            return parsePower();
+        }
+
+        function parsePower(): real {
+            let base = parsePrimary();
+            skipWs();
+            if (pos < len && input.charAt(pos) === "^") {
+                pos++;
+                const exp = parseUnary();
+                return Math.pow(base, exp);
+            }
+            if (pos + 1 < len && input.substring(pos, pos + 2) === "**") {
+                pos += 2;
+                const exp = parseUnary();
+                return Math.pow(base, exp);
+            }
+            return base;
+        }
+
+        function parsePrimary(): real {
+            skipWs();
+            if (pos >= len)
+                throw new Error("unexpected end");
+
+            const ch = input.charAt(pos);
+            if (ch === "(") {
+                pos++;
+                const v = parseExpr();
+                skipWs();
+                if (pos >= len || input.charAt(pos) !== ")")
+                    throw new Error("missing )");
+                pos++;
+                return v;
+            }
+
+            // Number with optional scientific notation (e.g. 1e5, 2.5e-3, .5)
+            const numMatch = input.substring(pos).match(/^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/);
+            if (numMatch) {
+                pos += numMatch[0].length;
+                return Number(numMatch[0]);
+            }
+
+            // Constants & math functions
+            const idMatch = input.substring(pos).match(/^[a-zA-Z_][a-zA-Z0-9_]*/);
+            if (idMatch) {
+                const ident = idMatch[0].toLowerCase();
+                pos += idMatch[0].length;
+                if (ident === "pi")
+                    return Math.PI;
+                if (ident === "e")
+                    return Math.E;
+
+                skipWs();
+                if (pos >= len || input.charAt(pos) !== "(")
+                    throw new Error("unknown identifier");
+                pos++;
+                const args = [];
+                skipWs();
+                if (pos < len && input.charAt(pos) !== ")") {
+                    args.push(parseExpr());
+                    while (true) {
+                        skipWs();
+                        if (pos < len && input.charAt(pos) === ",") {
+                            pos++;
+                            args.push(parseExpr());
+                        } else {
+                            break;
+                        }
+                    }
+                }
+                skipWs();
+                if (pos >= len || input.charAt(pos) !== ")")
+                    throw new Error("missing )");
+                pos++;
+
+                if (args.length === 1) {
+                    if (ident === "sqrt") return Math.sqrt(args[0]);
+                    if (ident === "sin") return Math.sin(args[0]);
+                    if (ident === "cos") return Math.cos(args[0]);
+                    if (ident === "tan") return Math.tan(args[0]);
+                    if (ident === "abs") return Math.abs(args[0]);
+                    if (ident === "round") return Math.round(args[0]);
+                    if (ident === "floor") return Math.floor(args[0]);
+                    if (ident === "ceil") return Math.ceil(args[0]);
+                    if (ident === "log") return Math.log(args[0]);
+                    if (ident === "log10") return Math.log10(args[0]);
+                    if (ident === "exp") return Math.exp(args[0]);
+                } else if (args.length >= 2) {
+                    if (ident === "pow" && args.length === 2) return Math.pow(args[0], args[1]);
+                    if (ident === "min") return Math.min.apply(Math, args);
+                    if (ident === "max") return Math.max.apply(Math, args);
+                }
+                throw new Error("unknown function");
+            }
+
+            throw new Error("unexpected token");
+        }
+
+        const result = parseExpr();
+        skipWs();
+        if (pos !== len)
+            throw new Error("trailing input");
+        return result;
+    }
 
     function evaluateMath(rawQuery: string): var {
         let q = String(rawQuery || "").trim();
@@ -31,28 +197,14 @@ Singleton {
         if (q.length === 0)
             return null;
 
-        // Require at least one digit and either explicit '=' or an operator/function
+        // Require at least one digit and either explicit '=' or an operator/function/sci-notation
         if (!/[0-9]/.test(q))
             return null;
-        if (!explicit && !(/[+\-*/%^()]/.test(q) || /\b(sqrt|sin|cos|tan|abs|round|floor|ceil|log|pow|pi|e)\b/i.test(q)))
-            return null;
-
-        // Whitelist characters & math identifiers strictly
-        const stripped = q.replace(/\b(sqrt|sin|cos|tan|abs|round|floor|ceil|log|log10|exp|pow|min|max|pi|e)\b/gi, "");
-        if (/[^0-9+\-*/%^().,\s]/.test(stripped))
+        if (!explicit && !(/[+\-*/%^()]/.test(q) || /\d[eE][+-]?\d/.test(q) || /\b(sqrt|sin|cos|tan|abs|round|floor|ceil|log|log10|exp|pow|min|max|pi|e)\b/i.test(q)))
             return null;
 
         try {
-            let expr = q
-                .replace(/\^/g, "**")
-                .replace(/\bpi\b/gi, "Math.PI")
-                .replace(/\be\b/gi, "Math.E")
-                .replace(/\b(sqrt|sin|cos|tan|abs|round|floor|ceil|log|log10|exp|pow|min|max)\b/gi, function(m) {
-                    return "Math." + m.toLowerCase();
-                });
-
-            const fn = new Function("return (" + expr + ");");
-            const val = fn();
+            const val = _evalSafeMath(q);
             if (typeof val !== "number" || !isFinite(val) || isNaN(val))
                 return null;
 
@@ -199,18 +351,7 @@ Singleton {
             }
         }
 
-        // 4. Fallback Run Command option
-        if (!q.startsWith("=")) {
-            results.push({
-                kind: "run",
-                title: `Run "${q}"`,
-                subtitle: "Execute directly via bash",
-                iconGlyph: "󰆍",
-                iconPath: "",
-                command: q
-            });
-        }
-
+        // Never auto-insert `bash -c <query>` without explicit `>` prefix
         return results;
     }
 
@@ -218,9 +359,26 @@ Singleton {
         if (!item)
             return;
         if (item.kind === "app" && item.entry) {
-            item.entry.execute();
+            const e = item.entry;
+            if (e.runInTerminal && e.command && e.command.length > 0) {
+                const args = ["kitty"];
+                if (e.workingDirectory && e.workingDirectory.length > 0) {
+                    args.push("--directory");
+                    args.push(e.workingDirectory);
+                }
+                args.push("-e");
+                for (let i = 0; i < e.command.length; i++)
+                    args.push(String(e.command[i]));
+                Quickshell.execDetached(args);
+            } else {
+                e.execute();
+            }
         } else if (item.kind === "calc" && item.copyValue) {
-            Quickshell.execDetached(["bash", "-c", `printf '%s' "${item.copyValue}" | wl-copy`]);
+            Quickshell.execDetached([
+                "bash", "-c",
+                "printf '%s' \"$1\" | wl-copy",
+                "--", String(item.copyValue)
+            ]);
         } else if (item.kind === "run" && item.command) {
             Quickshell.execDetached(["bash", "-c", item.command]);
         } else if (item.kind === "action") {
@@ -243,7 +401,7 @@ Singleton {
             } else if (id === "reloadwm")
                 Quickshell.execDetached(["hyprctl", "reload"]);
             else if (id === "restartqs")
-                Quickshell.execDetached(["bash", "-c", "pkill -x quickshell; sleep 0.15; quickshell &"]);
+                Quickshell.execDetached(["systemctl", "--user", "restart", "quickshell.service"]);
             else if (id === "lock")
                 Quickshell.execDetached(["loginctl", "lock-session"]);
             else if (id === "powermenu")

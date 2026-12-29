@@ -9,10 +9,14 @@ import "../../components"
 Scope {
     id: settingsScope
 
-    FloatingWindow {
+    LazyLoader {
+        id: settingsLoader
+        active: ShellState.settingsOpen
+
+        component: FloatingWindow {
         id: win
         title: "Shell Settings"
-        visible: ShellState.settingsOpen
+        visible: true
         color: "transparent"
 
         implicitWidth: 880
@@ -20,9 +24,18 @@ Scope {
         minimumSize: Qt.size(720, 480)
 
         onVisibleChanged: {
-            if (ShellState.settingsOpen !== visible)
-                ShellState.settingsOpen = visible;
+            if (!visible && ShellState.settingsOpen)
+                ShellState.settingsOpen = false;
         }
+
+        Connections {
+            target: ShellState
+            function onSettingsTabChanged(): void {
+                scrollPane.contentY = 0;
+            }
+        }
+
+        readonly property int safeTab: Math.max(0, Math.min(tabs.length - 1, ShellState.settingsTab))
 
         readonly property var tabs: [
             { icon: "◈", label: "Presets & Theme" },
@@ -98,7 +111,7 @@ Scope {
                                 Layout.fillWidth: true
                                 iconText: modelData.icon
                                 label: modelData.label
-                                active: ShellState.settingsTab === index
+                                active: win.safeTab === index
                                 onClicked: ShellState.settingsTab = index
                             }
                         }
@@ -164,7 +177,7 @@ Scope {
                             anchors.rightMargin: Theme.spaceLg
 
                             Text {
-                                text: win.tabs[ShellState.settingsTab].label
+                                text: win.tabs[win.safeTab].label
                                 font.family: Theme.fontSans
                                 font.pixelSize: Theme.fontTitle + 2
                                 font.weight: Font.DemiBold
@@ -200,11 +213,11 @@ Scope {
                             y: Theme.spaceLg
                             width: scrollPane.width - Theme.spaceLg * 2
                             implicitHeight: {
-                                if (ShellState.settingsTab === 0) return tabTheme.implicitHeight;
-                                if (ShellState.settingsTab === 1) return tabGlass.implicitHeight;
-                                if (ShellState.settingsTab === 2) return tabAnim.implicitHeight;
-                                if (ShellState.settingsTab === 3) return tabBar.implicitHeight;
-                                if (ShellState.settingsTab === 4) return tabDash.implicitHeight;
+                                if (win.safeTab === 0) return tabTheme.implicitHeight;
+                                if (win.safeTab === 1) return tabGlass.implicitHeight;
+                                if (win.safeTab === 2) return tabAnim.implicitHeight;
+                                if (win.safeTab === 3) return tabBar.implicitHeight;
+                                if (win.safeTab === 4) return tabDash.implicitHeight;
                                 return tabTypo.implicitHeight;
                             }
 
@@ -305,6 +318,7 @@ Scope {
                                                         hoverEnabled: true
                                                         cursorShape: Qt.PointingHandCursor
                                                         onClicked: {
+                                                            Config.appearance.useDynamicPalette = false;
                                                             Config.appearance.accentColor = swatch.modelData;
                                                             Config.save();
                                                         }
@@ -330,8 +344,18 @@ Scope {
                                                 text: Config.appearance.accentColor
                                                 placeholder: "#7AB8FF"
                                                 onSubmitted: function(val) {
-                                                    if (/^#[0-9a-fA-F]{6}$/.test(val.trim())) {
-                                                        Config.appearance.accentColor = val.trim();
+                                                    const hex = val.trim();
+                                                    if (/^#[0-9a-fA-F]{6}$/.test(hex)) {
+                                                        Config.appearance.useDynamicPalette = false;
+                                                        Config.appearance.accentColor = hex;
+                                                        Config.save();
+                                                    }
+                                                }
+                                                onEditingFinished: function(val) {
+                                                    const hex = val.trim();
+                                                    if (/^#[0-9a-fA-F]{6}$/.test(hex) && hex.toLowerCase() !== Config.appearance.accentColor.toLowerCase()) {
+                                                        Config.appearance.useDynamicPalette = false;
+                                                        Config.appearance.accentColor = hex;
                                                         Config.save();
                                                     }
                                                 }
@@ -388,7 +412,7 @@ Scope {
                                         GlassToggleTile {
                                             Layout.fillWidth: true
                                             title: "Auto-Sync Matugen on Wallpaper Change"
-                                            subtitle: "Updates Quickshell, Hyprland borders, GTK3/4, Qt6/Dolphin & Kitty live"
+                                            subtitle: "Updates Quickshell, Hyprland borders, GTK3/4, Qt6, Firefox & Kitty live"
                                             checked: Config.wallpaper.autoSyncTheme
                                             onToggled: function(v) { Config.wallpaper.autoSyncTheme = v; Config.save(); }
                                         }
@@ -707,6 +731,7 @@ Scope {
                                             GlassSwitch {
                                                 id: demoSwitch
                                                 checked: true
+                                                onToggled: function(v) { checked = v; }
                                             }
                                         }
                                     }
@@ -888,16 +913,9 @@ Scope {
 
                                 GlassToggleTile {
                                     Layout.fillWidth: true
-                                    title: "Show Audio Volume Pill (PipeWire)"
+                                    title: "Show Audio & Mic Status Icons (PipeWire)"
                                     checked: Config.bar.showAudio
                                     onToggled: function(v) { Config.bar.showAudio = v; Config.save(); }
-                                }
-
-                                GlassToggleTile {
-                                    Layout.fillWidth: true
-                                    title: "Show Settings Button on Bar"
-                                    checked: Config.bar.showSettingsButton
-                                    onToggled: function(v) { Config.bar.showSettingsButton = v; Config.save(); }
                                 }
                             }
 
@@ -1031,6 +1049,17 @@ Scope {
                                             placeholder: "City name (leave empty for automatic IP location)"
                                             onSubmitted: function(v) {
                                                 Config.dashboard.weatherLocation = v.trim();
+                                                Config.save();
+                                            }
+                                            onEditingFinished: function(v) {
+                                                const clean = v.trim();
+                                                if (clean !== Config.dashboard.weatherLocation) {
+                                                    Config.dashboard.weatherLocation = clean;
+                                                    Config.save();
+                                                }
+                                            }
+                                            onCleared: {
+                                                Config.dashboard.weatherLocation = "";
                                                 Config.save();
                                             }
                                         }
@@ -1423,8 +1452,16 @@ Scope {
                                             text: Config.typography.fontSans
                                             placeholder: "Any installed font family..."
                                             onSubmitted: function(v) {
-                                                if (v.trim().length > 0) {
-                                                    Config.typography.fontSans = v.trim();
+                                                const clean = v.trim();
+                                                if (clean.length > 0) {
+                                                    Config.typography.fontSans = clean;
+                                                    Config.save();
+                                                }
+                                            }
+                                            onEditingFinished: function(v) {
+                                                const clean = v.trim();
+                                                if (clean.length > 0 && clean !== Config.typography.fontSans) {
+                                                    Config.typography.fontSans = clean;
                                                     Config.save();
                                                 }
                                             }
@@ -1462,8 +1499,16 @@ Scope {
                                             text: Config.typography.fontMono
                                             placeholder: "Any installed monospace font..."
                                             onSubmitted: function(v) {
-                                                if (v.trim().length > 0) {
-                                                    Config.typography.fontMono = v.trim();
+                                                const clean = v.trim();
+                                                if (clean.length > 0) {
+                                                    Config.typography.fontMono = clean;
+                                                    Config.save();
+                                                }
+                                            }
+                                            onEditingFinished: function(v) {
+                                                const clean = v.trim();
+                                                if (clean.length > 0 && clean !== Config.typography.fontMono) {
+                                                    Config.typography.fontMono = clean;
                                                     Config.save();
                                                 }
                                             }
@@ -1524,5 +1569,6 @@ Scope {
                 }
             }
         }
+    }
     }
 }

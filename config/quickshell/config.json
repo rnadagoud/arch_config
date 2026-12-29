@@ -55,7 +55,7 @@
         "openOnHover": true,
         "pollIntervalMs": 1500,
         "topGap": 6,
-        "weatherLocation": "bangalore",
+        "weatherLocation": "",
         "weatherUnit": "C",
         "width": 840
     },
@@ -105,14 +105,14 @@
         "tileWidth": 184
     },
     "typography": {
-        "fontMono": "Adwaita Mono",
+        "fontMono": "JetBrainsMono Nerd Font",
         "fontSans": "Adwaita Sans",
         "fontScale": 1
     },
     "wallpaper": {
         "autoSyncTheme": true,
         "crossfade": true,
-        "currentPath": "/home/rahul/Pictures/Wallpapers/COSMIC-Pattern-Dark.png",
+        "currentPath": "~/Pictures/Wallpapers/COSMIC-Pattern-Dark.png",
         "directory": "~/Pictures/Wallpapers",
         "pickerHeight": 620,
         "pickerWidth": 980,

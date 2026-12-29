@@ -7,21 +7,23 @@ Rectangle {
     id: root
     width: 1920
     height: 1080
-    color: "#0b0d13"
+    color: isLightMode ? "#eef2fa" : "#0b0d13"
 
     // Live theme tokens read from theme.conf (synced by scripts/install-sddm.sh)
     readonly property color cAccent: config.AccentColor || "#7ab8ff"
     readonly property color cSurface: config.SurfaceColor || "#cc141821"
-    readonly property color cElevated: config.SurfaceElevated || "#16ffffff"
-    readonly property color cBorder: config.SurfaceBorder || "#24ffffff"
-    readonly property color cTextPrimary: config.TextPrimary || "#f3f6fc"
-    readonly property color cTextSecondary: config.TextSecondary || "#b8c2d4"
-    readonly property color cTextMuted: config.TextMuted || "#7c879c"
-    readonly property color cDanger: config.DangerColor || "#f87171"
+    readonly property bool isLightMode: (0.2126 * cSurface.r + 0.7152 * cSurface.g + 0.0722 * cSurface.b) > 0.52
+    readonly property color cElevated: config.SurfaceElevated || (isLightMode ? "#140b0d13" : "#16ffffff")
+    readonly property color cBorder: config.SurfaceBorder || (isLightMode ? "#280b0d13" : "#24ffffff")
+    readonly property color cVignette: config.VignetteColor || (isLightMode ? "#eef2fa" : "#080a12")
+    readonly property color cTextPrimary: config.TextPrimary || (isLightMode ? "#131722" : "#f3f6fc")
+    readonly property color cTextSecondary: config.TextSecondary || (isLightMode ? "#4b5568" : "#b8c2d4")
+    readonly property color cTextMuted: config.TextMuted || (isLightMode ? "#7c879c" : "#7c879c")
+    readonly property color cDanger: config.DangerColor || (isLightMode ? "#dc2626" : "#f87171")
     readonly property string fSans: config.FontSans || "Inter"
     readonly property string fMono: config.FontMono || "JetBrainsMono Nerd Font"
     readonly property string fIcon: config.FontIcon || "JetBrainsMono Nerd Font Propo"
-    readonly property real dimOpacity: Number(config.DimOpacity || 0.38)
+    readonly property real dimOpacity: Number(config.DimOpacity || (isLightMode ? 0.45 : 0.38))
     readonly property real blurStrength: Number(config.BlurStrength || 0.72)
 
     readonly property color cTextOnAccent: (0.2126 * cAccent.r + 0.7152 * cAccent.g + 0.0722 * cAccent.b) > 0.50
@@ -36,7 +38,7 @@ Rectangle {
 
     function resolveUserName(idx) {
         if (userModel.count <= 0)
-            return selectedUser;
+            return manualUserInput.text.trim() || selectedUser;
         const clamped = Math.max(0, Math.min(userModel.count - 1, idx));
         const modelIdx = userModel.index(clamped, 0);
         const nm = userModel.data(modelIdx, Qt.UserRole + 1); // NameRole in SDDM
@@ -55,9 +57,13 @@ Rectangle {
     function attemptLogin() {
         if (loggingIn)
             return;
-        const user = selectedUser || resolveUserName(userIndex);
+        const user = userModel.count <= 0
+            ? manualUserInput.text.trim()
+            : (selectedUser || resolveUserName(userIndex));
         if (!user) {
-            errorMessage = "No user selected";
+            errorMessage = userModel.count <= 0 ? "Enter a username" : "No user selected";
+            if (userModel.count <= 0)
+                manualUserInput.forceActiveFocus();
             return;
         }
         errorMessage = "";
@@ -66,9 +72,12 @@ Rectangle {
     }
 
     Component.onCompleted: {
-        if (!selectedUser)
+        if (!selectedUser && userModel.count > 0)
             selectedUser = resolveUserName(userIndex);
-        passwordInput.forceActiveFocus();
+        if (userModel.count <= 0 && !selectedUser)
+            manualUserInput.forceActiveFocus();
+        else
+            passwordInput.forceActiveFocus();
     }
 
     Timer {
@@ -93,20 +102,30 @@ Rectangle {
         }
     }
 
-    // Fallback ambient gradient backdrop
+    // Fallback ambient gradient backdrop (mode-aware)
     Rectangle {
         anchors.fill: parent
         gradient: Gradient {
-            GradientStop { position: 0.0; color: Qt.rgba(root.cAccent.r * 0.16 + 0.05, root.cAccent.g * 0.16 + 0.06, root.cAccent.b * 0.16 + 0.09, 1.0) }
-            GradientStop { position: 1.0; color: "#090b10" }
+            GradientStop {
+                position: 0.0
+                color: root.isLightMode
+                    ? Qt.rgba(root.cAccent.r * 0.14 + 0.84, root.cAccent.g * 0.14 + 0.86, root.cAccent.b * 0.14 + 0.90, 1.0)
+                    : Qt.rgba(root.cAccent.r * 0.16 + 0.05, root.cAccent.g * 0.16 + 0.06, root.cAccent.b * 0.16 + 0.09, 1.0)
+            }
+            GradientStop {
+                position: 1.0
+                color: root.isLightMode ? "#e4e9f4" : "#090b10"
+            }
         }
     }
 
-    // Wallpaper + GPU MultiEffect Frosted Blur (matches Hyprlock)
+    // Wallpaper + GPU MultiEffect Frosted Blur (decoded at display resolution asynchronously)
     Image {
         id: bgImage
         anchors.fill: parent
         source: config.Background ? config.Background : ""
+        asynchronous: true
+        sourceSize: Qt.size(Math.max(1, root.width), Math.max(1, root.height))
         fillMode: Image.PreserveAspectCrop
         smooth: true
         visible: false
@@ -122,10 +141,10 @@ Rectangle {
         autoPaddingEnabled: false
     }
 
-    // Subtle dark glass vignette
+    // Mode-aware glass vignette (dark veil in Dark Glass, soft light veil in Light Frost)
     Rectangle {
         anchors.fill: parent
-        color: Qt.rgba(0.03, 0.04, 0.07, root.dimOpacity)
+        color: Qt.rgba(root.cVignette.r, root.cVignette.g, root.cVignette.b, root.dimOpacity)
     }
 
     // TOP-RIGHT SESSION SELECTOR PILL
@@ -156,6 +175,7 @@ Rectangle {
 
             Text {
                 text: root.resolveSessionName(root.sessionIndex)
+                textFormat: Text.PlainText
                 font.family: root.fSans
                 font.pixelSize: 13
                 font.weight: Font.Medium
@@ -243,9 +263,10 @@ Rectangle {
                 anchors.margins: 20
                 spacing: 14
 
-                // User Selector Row
+                // User Selector Row (bounded Flow when users are listed by SDDM)
                 Flow {
-                    Layout.alignment: Qt.AlignHCenter
+                    visible: userModel.count > 0
+                    Layout.fillWidth: true
                     spacing: 8
 
                     Repeater {
@@ -257,7 +278,7 @@ Rectangle {
                             readonly property bool isSel: index === root.userIndex
 
                             height: 34
-                            width: userRow.implicitWidth + 24
+                            width: Math.min(loginCol.width, userRow.implicitWidth + 24)
                             radius: 17
                             color: isSel ? Qt.rgba(root.cAccent.r, root.cAccent.g, root.cAccent.b, 0.22) : root.cElevated
                             border.width: 1
@@ -277,6 +298,8 @@ Rectangle {
 
                                 Text {
                                     text: name
+                                    textFormat: Text.PlainText
+                                    elide: Text.ElideRight
                                     font.family: root.fSans
                                     font.pixelSize: 13
                                     font.weight: isSel ? Font.DemiBold : Font.Medium
@@ -292,6 +315,65 @@ Rectangle {
                                     root.selectedUser = name;
                                     passwordInput.forceActiveFocus();
                                 }
+                            }
+                        }
+                    }
+                }
+
+                // Manual Username Input Fallback when SDDM hides user list (userModel.count === 0)
+                Rectangle {
+                    visible: userModel.count === 0
+                    Layout.fillWidth: true
+                    height: 44
+                    radius: 22
+                    color: root.cElevated
+                    border.width: 2
+                    border.color: manualUserInput.activeFocus ? root.cAccent : root.cBorder
+
+                    Behavior on border.color { ColorAnimation { duration: 150 } }
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 16
+                        anchors.rightMargin: 16
+                        spacing: 10
+
+                        Text {
+                            text: "󰀄"
+                            font.family: root.fIcon
+                            font.pixelSize: 16
+                            color: manualUserInput.activeFocus ? root.cAccent : root.cTextMuted
+                        }
+
+                        Item {
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                anchors.left: parent.left
+                                visible: manualUserInput.text.length === 0
+                                text: "Username"
+                                font.family: root.fSans
+                                font.pixelSize: 14
+                                color: root.cTextMuted
+                            }
+
+                            TextInput {
+                                id: manualUserInput
+                                anchors.verticalCenter: parent.verticalCenter
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                text: root.selectedUser
+                                clip: true
+                                font.family: root.fSans
+                                font.pixelSize: 15
+                                color: root.cTextPrimary
+                                selectionColor: root.cAccent
+                                selectedTextColor: root.cTextOnAccent
+                                Keys.onReturnPressed: passwordInput.forceActiveFocus()
+                                Keys.onEnterPressed: passwordInput.forceActiveFocus()
+                                Keys.onTabPressed: passwordInput.forceActiveFocus()
                             }
                         }
                     }
@@ -386,6 +468,7 @@ Rectangle {
                     Layout.fillWidth: true
                     horizontalAlignment: Text.AlignHCenter
                     text: root.errorMessage
+                    textFormat: Text.PlainText
                     font.family: root.fSans
                     font.pixelSize: 12
                     color: root.cDanger

@@ -36,7 +36,15 @@ Singleton {
     }
 
     function monitorFor(screen: var): var {
-        return Hyprland.monitorFor(screen);
+        const mons = Hyprland.monitors.values;
+        if (!screen || !screen.name)
+            return null;
+        const target = String(screen.name);
+        for (let i = 0; i < mons.length; i++) {
+            if (mons[i] && mons[i].name === target)
+                return mons[i];
+        }
+        return null;
     }
 
     function workspaceById(wsId: int): var {
@@ -48,9 +56,38 @@ Singleton {
         return null;
     }
 
+    function workspaceMonitorName(wsId: int): string {
+        const ws = workspaceById(wsId);
+        if (!ws)
+            return "";
+        if (ws.monitor && ws.monitor.name)
+            return String(ws.monitor.name);
+        if (ws.lastIpcObject && ws.lastIpcObject.monitor)
+            return String(ws.lastIpcObject.monitor);
+        return "";
+    }
+
+    // Eagerly initialize Hyprland IPC models at singleton startup so lazy
+    // property bindings in Workspaces never trigger synchronous re-entry.
+    Component.onCompleted: {
+        const _m = Hyprland.monitors.values;
+        const _w = Hyprland.workspaces.values;
+        const _t = Hyprland.toplevels.values;
+    }
+
     function isWorkspaceOccupied(wsId: int): bool {
         const ws = workspaceById(wsId);
-        return ws !== null;
+        if (!ws)
+            return false;
+        if (ws.lastIpcObject && typeof ws.lastIpcObject.windows === "number")
+            return ws.lastIpcObject.windows > 0;
+        const tls = Hyprland.toplevels.values;
+        for (let i = 0; i < tls.length; i++) {
+            const tl = tls[i];
+            if (tl && tl.workspace && tl.workspace.id === wsId)
+                return true;
+        }
+        return false;
     }
 
     function isWorkspaceUrgent(wsId: int): bool {
@@ -59,7 +96,8 @@ Singleton {
     }
 
     function activeWorkspaceIdFor(screen: var): int {
-        const mon = Hyprland.monitorFor(screen);
+        const _wss = Hyprland.workspaces.values;
+        const mon = monitorFor(screen);
         if (mon && mon.activeWorkspace)
             return mon.activeWorkspace.id;
         if (Hyprland.focusedMonitor && Hyprland.focusedMonitor.activeWorkspace)
@@ -67,8 +105,60 @@ Singleton {
         return 1;
     }
 
+    // Returns sorted positive workspace IDs relevant to a given monitor screen
+    // (supports >10 workspaces and avoids duplicating workspaces owned by other monitors)
+    function workspaceIdsForScreen(screen: var, minCount: int, showEmpty: bool): var {
+        const _wss = Hyprland.workspaces.values;
+        const _tls = Hyprland.toplevels.values;
+
+        const mon = monitorFor(screen);
+        const monName = mon ? String(mon.name || "") : (screen && screen.name ? String(screen.name) : "");
+        const activeId = activeWorkspaceIdFor(screen);
+
+        const idSet = {};
+        const otherMonIds = {};
+
+        for (let i = 0; i < _wss.length; i++) {
+            const ws = _wss[i];
+            if (!ws || ws.id <= 0)
+                continue;
+            const wsMon = workspaceMonitorName(ws.id);
+            if (monName && wsMon && wsMon !== monName) {
+                otherMonIds[ws.id] = true;
+            } else if (!monName || !wsMon || wsMon === monName) {
+                if (ws.id === activeId || isWorkspaceOccupied(ws.id))
+                    idSet[ws.id] = true;
+            }
+        }
+
+        if (activeId > 0)
+            idSet[activeId] = true;
+
+        if (showEmpty) {
+            const limit = Math.max(1, minCount);
+            for (let id = 1; id <= limit; id++) {
+                if (!otherMonIds[id])
+                    idSet[id] = true;
+            }
+        }
+
+        const out = Object.keys(idSet).map(function(k) { return parseInt(k, 10); });
+        out.sort(function(a, b) { return a - b; });
+        if (out.length === 0)
+            out.push(activeId > 0 ? activeId : 1);
+        return out;
+    }
+
     function _normAddr(addr: string): string {
         return String(addr || "").toLowerCase().replace(/^0x/, "");
+    }
+
+    function _isSafeAddress(addr: string): bool {
+        return /^(0x)?[0-9a-fA-F]{1,20}$/.test(String(addr || ""));
+    }
+
+    function _isSafeMonitorName(name: string): bool {
+        return /^[A-Za-z0-9_.-]{1,64}$/.test(String(name || ""));
     }
 
     function toplevelForAddress(addr: string): var {
@@ -82,6 +172,11 @@ Singleton {
                 return tl;
         }
         return null;
+    }
+
+    function waylandToplevelForAddress(addr: string): var {
+        const tl = toplevelForAddress(addr);
+        return tl ? tl.wayland : null;
     }
 
     function iconForClass(winClass: string): string {
@@ -113,7 +208,15 @@ Singleton {
             geomProc.running = true;
     }
 
+    function clearOverviewGeometry(): void {
+        eventRefreshTimer.stop();
+        clientGeometry = [];
+        monitorGeometryById = ({});
+    }
+
     function _parseGeometry(raw: string): void {
+        if (!ShellState.overviewOpen)
+            return;
         try {
             const sep = "\n---MONS---\n";
             const idx = raw.indexOf(sep);
@@ -159,7 +262,6 @@ Singleton {
                 const normH = Math.max(0.06, Math.min(1.0 - normY, szH / Math.max(1, mon.height)));
 
                 const addr = String(c.address || "");
-                const tl = toplevelForAddress(addr);
                 const cls = String(c.class || c.initialClass || "");
 
                 parsed.push({
@@ -173,8 +275,7 @@ Singleton {
                     normW: normW,
                     normH: normH,
                     focusOrder: c.focusHistoryID || 0,
-                    iconPath: iconForClass(cls),
-                    waylandToplevel: tl ? tl.wayland : null
+                    iconPath: iconForClass(cls)
                 });
             }
 
@@ -221,20 +322,45 @@ Singleton {
         id: eventRefreshTimer
         interval: 60
         repeat: false
-        onTriggered: hypr.refreshOverviewGeometry()
+        onTriggered: {
+            if (ShellState.overviewOpen)
+                hypr.refreshOverviewGeometry();
+        }
+    }
+
+    function _focusMonitorForScreen(screen: var): void {
+        if (!screen || !screen.name)
+            return;
+        const monName = String(screen.name);
+        if (!_isSafeMonitorName(monName))
+            return;
+        if (!Hyprland.focusedMonitor || Hyprland.focusedMonitor.name !== monName)
+            Hyprland.dispatch(`hl.dsp.focus({ monitor = "${monName}" })`);
     }
 
     function switchWorkspace(wsId: int): void {
+        switchWorkspaceOnScreen(wsId, null);
+    }
+
+    function switchWorkspaceOnScreen(wsId: int, screen: var): void {
         const ws = workspaceById(wsId);
         if (ws && typeof ws.activate === "function") {
             ws.activate();
             return;
         }
-        Hyprland.dispatch(`hl.dsp.focus({ workspace = ${wsId} })`);
+        if (screen)
+            _focusMonitorForScreen(screen);
+        Hyprland.dispatch(`hl.dsp.focus({ workspace = ${Math.max(1, wsId)} })`);
     }
 
     function stepWorkspace(delta: int): void {
-        const rel = delta > 0 ? "e+1" : "e-1";
+        stepWorkspaceOnScreen(delta, null);
+    }
+
+    function stepWorkspaceOnScreen(delta: int, screen: var): void {
+        if (screen)
+            _focusMonitorForScreen(screen);
+        const rel = delta > 0 ? "m+1" : "m-1";
         Hyprland.dispatch(`hl.dsp.focus({ workspace = "${rel}" })`);
     }
 
@@ -246,19 +372,19 @@ Singleton {
             tl.wayland.activate();
             return;
         }
-        if (address && address.length > 0)
+        if (_isSafeAddress(address))
             Hyprland.dispatch(`hl.dsp.focus({ window = "address:${address}" })`);
     }
 
     function closeWindow(address: string): void {
-        if (!address)
+        if (!_isSafeAddress(address))
             return;
         Hyprland.dispatch(`hl.dsp.window.close({ window = "address:${address}" })`);
         eventRefreshTimer.restart();
     }
 
     function moveWindowToWorkspace(address: string, wsId: int): void {
-        if (!address || wsId <= 0)
+        if (!_isSafeAddress(address) || wsId <= 0)
             return;
         Hyprland.dispatch(`hl.dsp.window.move({ window = "address:${address}", workspace = ${wsId}, follow = false })`);
         eventRefreshTimer.restart();

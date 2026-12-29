@@ -3,6 +3,7 @@
 .DS_Store
 __pycache__/
 *.pyc
+config/fish/fish_variables
 config/hypr/colors.lua
 config/hypr/hyprlock-colors.conf
 config/kitty/colors.conf

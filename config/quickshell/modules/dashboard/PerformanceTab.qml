@@ -84,18 +84,18 @@ Item {
                     lineColor: Theme.accent
                 }
 
-                // Per-core mini bar equalizer
+                // Per-core mini bar equalizer (in-place ListModel stops delegate churn)
                 RowLayout {
                     Layout.fillWidth: true
                     Layout.preferredHeight: 28
                     spacing: 3
-                    visible: SystemMonitorService.cpuCores.length > 0
+                    visible: SystemMonitorService.cpuCoreModel.count > 0
 
                     Repeater {
-                        model: SystemMonitorService.cpuCores
+                        model: SystemMonitorService.cpuCoreModel
 
                         Item {
-                            required property int modelData
+                            required property int usage
                             Layout.fillWidth: true
                             Layout.fillHeight: true
 
@@ -109,10 +109,10 @@ Item {
                                 anchors.left: parent.left
                                 anchors.right: parent.right
                                 anchors.bottom: parent.bottom
-                                height: Math.max(3, parent.height * (Math.min(100, Math.max(0, modelData)) / 100.0))
+                                height: Math.max(3, parent.height * (Math.min(100, Math.max(0, usage)) / 100.0))
                                 radius: 2
-                                color: modelData > 85 ? Theme.statusDanger
-                                     : modelData > 60 ? Theme.statusWarning
+                                color: usage > 85 ? Theme.statusDanger
+                                     : usage > 60 ? Theme.statusWarning
                                      : Theme.accent
 
                                 Behavior on height {
@@ -149,6 +149,7 @@ Item {
 
                     Text {
                         text: SystemMonitorService.hasGpu ? SystemMonitorService.gpuName : "GPU"
+                        textFormat: Text.PlainText
                         font.family: Theme.fontSans
                         font.pixelSize: Theme.fontTitle
                         font.weight: Font.DemiBold

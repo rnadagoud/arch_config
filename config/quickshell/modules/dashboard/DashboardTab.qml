@@ -34,7 +34,8 @@ Item {
 
     SystemClock {
         id: clock
-        precision: SystemClock.Seconds
+        precision: SystemClock.Minutes
+        enabled: ShellState.dashboardOpen && root.activeTab
     }
 
     // Explicit 3-column bento proportions computed from actual container width
@@ -154,6 +155,7 @@ Item {
 
                         Text {
                             text: WeatherService.locationName
+                            textFormat: Text.PlainText
                             font.family: Theme.fontSans
                             font.pixelSize: Theme.fontCaption
                             font.weight: Font.Medium
@@ -200,6 +202,7 @@ Item {
 
                             Text {
                                 text: WeatherService.ready ? WeatherService.conditionText : (WeatherService.errorText || "Loading...")
+                                textFormat: Text.PlainText
                                 font.family: Theme.fontSans
                                 font.pixelSize: Theme.fontCaption
                                 color: Theme.textSecondary
@@ -253,6 +256,7 @@ Item {
 
                         Text {
                             text: MediaService.hasPlayer ? ("NOW PLAYING · " + MediaService.identity.toUpperCase()) : "NOW PLAYING"
+                            textFormat: Text.PlainText
                             font.family: Theme.fontMono
                             font.pixelSize: Theme.fontMicro
                             font.weight: Font.DemiBold
@@ -286,8 +290,11 @@ Item {
                             clip: true
 
                             Image {
+                                id: dashAlbumArt
                                 anchors.fill: parent
                                 source: MediaService.artUrl
+                                asynchronous: true
+                                sourceSize: Qt.size(144, 144)
                                 visible: MediaService.artUrl.length > 0 && status === Image.Ready
                                 fillMode: Image.PreserveAspectCrop
                                 smooth: true
@@ -295,7 +302,7 @@ Item {
 
                             Text {
                                 anchors.centerIn: parent
-                                visible: MediaService.artUrl.length === 0
+                                visible: dashAlbumArt.status !== Image.Ready || MediaService.artUrl.length === 0
                                 text: MediaService.isPlaying ? "♫" : "♪"
                                 font.pixelSize: 24
                                 color: Theme.accent
@@ -312,6 +319,7 @@ Item {
 
                             Text {
                                 text: MediaService.hasPlayer ? MediaService.title : "Nothing Playing"
+                                textFormat: Text.PlainText
                                 font.family: Theme.fontSans
                                 font.pixelSize: Theme.fontTitle
                                 font.weight: Font.DemiBold
@@ -325,6 +333,7 @@ Item {
                                 text: MediaService.hasPlayer
                                     ? (MediaService.artist.length > 0 ? MediaService.artist : MediaService.identity)
                                     : "Start media in Firefox, Spotify, or mpv"
+                                textFormat: Text.PlainText
                                 font.family: Theme.fontSans
                                 font.pixelSize: Theme.fontCaption
                                 color: Theme.textSecondary

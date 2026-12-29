@@ -99,7 +99,8 @@ Item {
                 root.rightClicked(mouse.x, mouse.y);
         }
         onWheel: function(wheel) {
-            root.wheelDelta(wheel.angleDelta.y);
+            if (wheel.angleDelta.y !== 0)
+                root.wheelDelta(wheel.angleDelta.y);
         }
     }
 }

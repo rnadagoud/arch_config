@@ -19,6 +19,7 @@ Scope {
 
             screen: modelData
             color: "transparent"
+            visible: ShellState.barVisible || barFrame.opacity > 0.01
 
             WlrLayershell.layer: WlrLayer.Top
             WlrLayershell.namespace: "shell:bar"
@@ -28,6 +29,10 @@ Scope {
             readonly property int topGap: isDocked ? 0 : Config.bar.marginTop
             readonly property int sideGap: isDocked ? 0 : Config.bar.marginHorizontal
             readonly property int barH: Config.bar.height
+            readonly property int sideMaxWidth: Math.max(
+                140,
+                Math.floor((barFrame.width - (Config.bar.showClock ? centerIsland.width : 0)) / 2) - 12
+            )
 
             anchors {
                 top: true
@@ -112,10 +117,14 @@ Scope {
                 // LEFT ISLAND / SECTION
                 GlassSurface {
                     id: leftIsland
+                    readonly property bool hasLeftContent: Config.bar.showWorkspaces
+                        || (Config.bar.showActiveWindow && HyprlandService.activeWindowTitle.length > 0)
+                    visible: hasLeftContent
+                    clip: true
                     anchors.left: parent.left
                     anchors.verticalCenter: parent.verticalCenter
                     height: parent.height
-                    width: leftRow.implicitWidth + Config.bar.paddingHorizontal * 2
+                    width: Math.min(barWin.sideMaxWidth, leftRow.implicitWidth + Config.bar.paddingHorizontal * 2)
                     tier: "bar"
                     radius: barWin.isIslands ? Theme.radiusMd : 0
                     color: barWin.isIslands ? Theme.surfaceBar : "transparent"
@@ -132,7 +141,10 @@ Scope {
 
                     RowLayout {
                         id: leftRow
-                        anchors.centerIn: parent
+                        anchors.left: parent.left
+                        anchors.leftMargin: Config.bar.paddingHorizontal
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: Math.min(implicitWidth, Math.max(0, parent.width - Config.bar.paddingHorizontal * 2))
                         height: parent.height - 6
                         spacing: Config.bar.islandSpacing
 
@@ -155,8 +167,10 @@ Scope {
                         }
 
                         ActiveWindow {
-                            visible: Config.bar.showActiveWindow
+                            visible: Config.bar.showActiveWindow && (hasTitle || opacity > 0.01)
                             Layout.alignment: Qt.AlignVCenter
+                            Layout.fillWidth: true
+                            Layout.maximumWidth: Config.bar.activeWindowMaxWidth
                         }
                     }
                 }
@@ -192,10 +206,11 @@ Scope {
                 // RIGHT ISLAND / SECTION
                 GlassSurface {
                     id: rightIsland
+                    clip: true
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
                     height: parent.height
-                    width: rightRow.implicitWidth + Config.bar.paddingHorizontal * 2
+                    width: Math.min(barWin.sideMaxWidth, rightRow.implicitWidth + Config.bar.paddingHorizontal * 2)
                     tier: "bar"
                     radius: barWin.isIslands ? Theme.radiusMd : 0
                     color: barWin.isIslands ? Theme.surfaceBar : "transparent"
@@ -212,7 +227,10 @@ Scope {
 
                     RowLayout {
                         id: rightRow
-                        anchors.centerIn: parent
+                        anchors.right: parent.right
+                        anchors.rightMargin: Config.bar.paddingHorizontal
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: Math.min(implicitWidth, Math.max(0, parent.width - Config.bar.paddingHorizontal * 2))
                         height: parent.height - 6
                         spacing: Config.bar.islandSpacing
 

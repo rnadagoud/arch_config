@@ -13,10 +13,15 @@ Singleton {
     property string text: ""
     property bool dirReady: false
     property bool loaded: false
+    property bool _dirty: false
 
     Process {
         id: initProc
-        command: ["bash", "-c", `mkdir -p "${pad.stateDir}" && touch "${pad.notePath}"`]
+        command: [
+            "bash", "-c",
+            "mkdir -p \"$1\" && touch \"$2\"",
+            "--", pad.stateDir, pad.notePath
+        ]
         onExited: pad.dirReady = true
     }
 
@@ -24,17 +29,23 @@ Singleton {
         id: saveDebounce
         interval: 400
         repeat: false
-        onTriggered: {
-            if (pad.loaded && pad.dirReady)
-                noteFile.setText(pad.text);
-        }
+        onTriggered: pad.flush()
     }
 
     function updateText(newText: string): void {
         if (text === newText)
             return;
         text = newText;
+        _dirty = true;
         saveDebounce.restart();
+    }
+
+    function flush(): void {
+        saveDebounce.stop();
+        if (_dirty && loaded && dirReady) {
+            _dirty = false;
+            noteFile.setText(text);
+        }
     }
 
     FileView {
@@ -42,13 +53,21 @@ Singleton {
         path: pad.dirReady ? pad.notePath : ""
         atomicWrites: true
         onLoaded: {
-            pad.text = text();
             pad.loaded = true;
+            if (pad._dirty) {
+                // User edited before initial load completed; persist user's edits
+                pad.flush();
+            } else {
+                pad.text = text();
+            }
         }
         onLoadFailed: {
             pad.loaded = true;
+            if (pad._dirty)
+                pad.flush();
         }
     }
 
     Component.onCompleted: initProc.running = true
+    Component.onDestruction: flush()
 }

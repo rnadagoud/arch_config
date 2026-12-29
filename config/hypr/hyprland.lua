@@ -50,16 +50,6 @@ hl.workspace_rule({
     default = true
 })
 
----------------------
----- MY PROGRAMS ----
----------------------
-
--- Set programs that you use
-local terminal    = "kitty"
-local fileManager = "nautilus"
-local menu        = "hyprlauncher"
-
-
 -------------------
 ---- AUTOSTART ----
 -------------------
@@ -67,13 +57,19 @@ local menu        = "hyprlauncher"
 -- See https://wiki.hypr.land/configuring/core/autostart/
 
 -- Autostart Quickshell + full desktop plumbing (zero-AUR)
+-- Serialize activation env update BEFORE starting systemd user services to avoid env/duplicate-launch races
 hl.on("hyprland.start", function()
-    hl.exec_cmd("dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP QT_QPA_PLATFORMTHEME XCURSOR_THEME XCURSOR_SIZE")
+    hl.exec_cmd(
+        "dbus-update-activation-environment --systemd "
+        .. "WAYLAND_DISPLAY XDG_CURRENT_DESKTOP HYPRLAND_INSTANCE_SIGNATURE "
+        .. "QT_QPA_PLATFORMTHEME QT_AUTO_SCREEN_SCALE_FACTOR QT_SCALE_FACTOR_ROUNDING_POLICY "
+        .. "QML_DISABLE_DISTANCEFIELD XCURSOR_THEME XCURSOR_SIZE HYPRCURSOR_THEME HYPRCURSOR_SIZE "
+        .. "&& (systemctl --user is-active --quiet hyprpolkitagent.service || systemctl --user start hyprpolkitagent.service 2>/dev/null || ([ -x /usr/lib/hyprpolkitagent/hyprpolkitagent ] && /usr/lib/hyprpolkitagent/hyprpolkitagent &)) "
+        .. "&& (systemctl --user is-active --quiet quickshell.service || systemctl --user start quickshell.service)"
+    )
     hl.exec_cmd("hyprctl setcursor Bibata-Modern-Classic 24")
-    hl.exec_cmd("systemctl --user start hyprpolkitagent.service 2>/dev/null || ([ -x /usr/lib/hyprpolkitagent/hyprpolkitagent ] && /usr/lib/hyprpolkitagent/hyprpolkitagent &)")
-    hl.exec_cmd("command -v wl-paste >/dev/null && command -v cliphist >/dev/null && (wl-paste --type text --watch cliphist store & wl-paste --type image --watch cliphist store &)")
+    hl.exec_cmd("command -v wl-paste >/dev/null && command -v cliphist >/dev/null && (pgrep -f 'wl-paste.*cliphist' >/dev/null || (wl-paste --type text --watch cliphist store & wl-paste --type image --watch cliphist store &))")
     hl.exec_cmd("command -v hypridle >/dev/null && (pidof hypridle >/dev/null || hypridle &)")
-    hl.exec_cmd("systemctl --user start quickshell.service 2>/dev/null || (command -v quickshell >/dev/null && quickshell &)")
 end)
 
 
@@ -241,6 +237,8 @@ hl.config({
     misc = {
         force_default_wallpaper = -1,    -- Set to 0 or 1 to disable the anime mascot wallpapers
         disable_hyprland_logo   = false, -- If true disables the random hyprland logo / anime girl background. :(
+        mouse_move_enables_dpms = true,  -- Allow waking displays after DPMS off (Power Menu "Monitors Off")
+        key_press_enables_dpms  = true,
     },
 })
 

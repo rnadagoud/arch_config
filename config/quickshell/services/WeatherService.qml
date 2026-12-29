@@ -27,6 +27,8 @@ Singleton {
     property var hourly: []
     property var daily: []
 
+    property bool _pendingRefresh: false
+
     readonly property string unitSymbol: Config.dashboard.weatherUnit === "F" ? "°F" : "°C"
 
     function formatTemp(val: real): string {
@@ -46,7 +48,7 @@ Singleton {
             return { text: "Drizzle", icon: "☂" };
         if ((code >= 61 && code <= 67) || (code >= 80 && code <= 82))
             return { text: "Rain", icon: "☂" };
-        if ((code >= 71 && code <= 77) || code === 85 || code === 86)
+        if ((code >= 71 && code <= 77) || (code >= 85 && code <= 86))
             return { text: "Snow", icon: "❄" };
         if (code >= 95)
             return { text: "Thunderstorm", icon: "⚡" };
@@ -91,7 +93,7 @@ Singleton {
             conditionText = desc.text;
             conditionIcon = desc.icon;
 
-            // Parse next 6 hours from current hour
+            // Parse next 6 hours from current hour (respecting per-hour is_day)
             const hData = payload.weather.hourly;
             let nextHours = [];
             if (hData && hData.time && hData.temperature_2m) {
@@ -107,7 +109,10 @@ Singleton {
                     const tStr = String(hData.time[j]);
                     const hh = tStr.length >= 16 ? tStr.substring(11, 16) : tStr;
                     const hCode = Math.round(Number(hData.weather_code[j]) || 0);
-                    const hInfo = describeWmo(hCode, true);
+                    const hIsDay = (hData.is_day && hData.is_day[j] !== undefined)
+                        ? (Number(hData.is_day[j]) === 1)
+                        : isDay;
+                    const hInfo = describeWmo(hCode, hIsDay);
                     nextHours.push({
                         time: hh,
                         temp: Number(hData.temperature_2m[j]) || 0,
@@ -118,19 +123,36 @@ Singleton {
             }
             hourly = nextHours;
 
-            // Parse 5-day forecast
+            // Parse 5-day forecast with overall range for proportional range bars
             const dData = payload.weather.daily;
             let nextDays = [];
             if (dData && dData.time) {
-                for (let k = 0; k < Math.min(5, dData.time.length); k++) {
+                const count = Math.min(5, dData.time.length);
+                let minTemp = Infinity;
+                let maxTemp = -Infinity;
+                for (let k = 0; k < count; k++) {
+                    const lo = Number(dData.temperature_2m_min[k]) || 0;
+                    const hi = Number(dData.temperature_2m_max[k]) || 0;
+                    if (lo < minTemp) minTemp = lo;
+                    if (hi > maxTemp) maxTemp = hi;
+                }
+                const span = Math.max(1, maxTemp - minTemp);
+
+                for (let k = 0; k < count; k++) {
                     const dCode = Math.round(Number(dData.weather_code[k]) || 0);
                     const dInfo = describeWmo(dCode, true);
+                    const lo = Number(dData.temperature_2m_min[k]) || 0;
+                    const hi = Number(dData.temperature_2m_max[k]) || 0;
+                    const startFrac = Math.max(0, Math.min(0.92, (lo - minTemp) / span));
+                    const endFrac = Math.max(startFrac + 0.08, Math.min(1.0, (hi - minTemp) / span));
                     nextDays.push({
                         day: dayShortName(String(dData.time[k]), k),
                         icon: dInfo.icon,
                         text: dInfo.text,
-                        low: Number(dData.temperature_2m_min[k]) || 0,
-                        high: Number(dData.temperature_2m_max[k]) || 0,
+                        low: lo,
+                        high: hi,
+                        barStart: startFrac,
+                        barWidth: Math.max(0.08, endFrac - startFrac),
                         rain: Math.round(Number(dData.precipitation_probability_max ? dData.precipitation_probability_max[k] : 0) || 0)
                     });
                 }
@@ -146,8 +168,11 @@ Singleton {
     }
 
     function refresh(): void {
-        if (fetchProc.running)
+        if (fetchProc.running) {
+            _pendingRefresh = true;
             return;
+        }
+        _pendingRefresh = false;
         loading = true;
         const unitParam = Config.dashboard.weatherUnit === "F" ? "fahrenheit" : "celsius";
         const loc = (Config.dashboard.weatherLocation || "").trim();
@@ -184,7 +209,7 @@ try:
     url = (
         f"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}"
         f"&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,weather_code,wind_speed_10m"
-        f"&hourly=temperature_2m,weather_code,precipitation_probability&forecast_hours=12"
+        f"&hourly=temperature_2m,weather_code,precipitation_probability,is_day&forecast_hours=12"
         f"&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=5"
         f"&temperature_unit={unit}&timezone=auto"
     )
@@ -202,6 +227,12 @@ except Exception as e:
         id: fetchProc
         stdout: StdioCollector {
             onStreamFinished: weather.parseResult(this.text)
+        }
+        onExited: {
+            if (weather._pendingRefresh) {
+                weather._pendingRefresh = false;
+                weather.refresh();
+            }
         }
     }
 

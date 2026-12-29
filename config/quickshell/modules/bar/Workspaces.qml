@@ -10,57 +10,97 @@ Item {
 
     readonly property int activeWsId: HyprlandService.activeWorkspaceIdFor(barScreen)
     readonly property string wsStyle: Config.bar.workspaceStyle
-    readonly property int wsCount: Math.max(1, Math.min(10, Math.max(Config.bar.workspaceCount, activeWsId)))
     readonly property int itemSpacing: wsStyle === "dots" ? 6 : 4
     readonly property int sidePad: 4
+
+    // Updated only when the actual set of workspace IDs changes (prevents both
+    // startup binding loops and needless Repeater delegate recreation on switch)
+    property var workspaceIds: []
+
+    function syncWorkspaceIds(): void {
+        const next = HyprlandService.workspaceIdsForScreen(
+            barScreen,
+            Config.bar.workspaceCount,
+            Config.bar.showEmptyWorkspaces
+        );
+        if (workspaceIds.length === next.length) {
+            let same = true;
+            for (let i = 0; i < next.length; i++) {
+                if (workspaceIds[i] !== next[i]) {
+                    same = false;
+                    break;
+                }
+            }
+            if (same)
+                return;
+        }
+        workspaceIds = next;
+    }
+
+    Component.onCompleted: syncWorkspaceIds()
+    onActiveWsIdChanged: Qt.callLater(syncWorkspaceIds)
+
+    Connections {
+        target: HyprlandService.workspaces
+        function onValuesChanged(): void { Qt.callLater(root.syncWorkspaceIds); }
+    }
+
+    Connections {
+        target: HyprlandService.monitors
+        function onValuesChanged(): void { Qt.callLater(root.syncWorkspaceIds); }
+    }
+
+    Connections {
+        target: HyprlandService.toplevels
+        function onValuesChanged(): void { Qt.callLater(root.syncWorkspaceIds); }
+    }
+
+    Connections {
+        target: Config.bar
+        function onWorkspaceCountChanged(): void { root.syncWorkspaceIds(); }
+        function onShowEmptyWorkspacesChanged(): void { root.syncWorkspaceIds(); }
+    }
 
     readonly property var romanNumerals: ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"]
 
     function labelFor(wsId: int): string {
         if (wsStyle === "roman")
-            return romanNumerals[wsId - 1] || String(wsId);
+            return (wsId >= 1 && wsId <= romanNumerals.length) ? romanNumerals[wsId - 1] : String(wsId);
         return String(wsId);
     }
 
-    function isShown(wsId: int): bool {
-        return wsId === activeWsId
-            || HyprlandService.isWorkspaceOccupied(wsId)
-            || Config.bar.showEmptyWorkspaces;
-    }
-
     function targetWidthFor(wsId: int): int {
-        if (!isShown(wsId))
-            return 0;
         const isActive = (wsId === activeWsId);
         const isOccupied = HyprlandService.isWorkspaceOccupied(wsId);
         if (wsStyle === "dots")
             return isActive ? 26 : (isOccupied ? 10 : 7);
+
+        const lbl = labelFor(wsId);
+        const extra = lbl.length >= 4 ? 10 : (lbl.length >= 3 ? 6 : (lbl.length >= 2 ? 4 : 0));
+
         if (wsStyle === "pills")
-            return isActive ? 30 : (isOccupied ? 22 : 18);
-        return isActive ? 28 : 24;
+            return (isActive ? 30 : (isOccupied ? 22 : 18)) + extra;
+        return (isActive ? 28 : 24) + extra;
     }
 
     // Deterministic target geometry — avoids frame-by-frame feedback loops
     // between delegate width animations and the gliding active pill.
     readonly property var layoutMetrics: {
-        // Explicit reactive touches so bindings update whenever Hyprland workspaces change
         const _wsList = HyprlandService.workspaces.values;
+        const _tls = HyprlandService.toplevels.values;
+        const _ids = workspaceIds;
         const _active = activeWsId;
         const _style = wsStyle;
-        const _count = wsCount;
-        const _empty = Config.bar.showEmptyWorkspaces;
 
         let cursor = sidePad;
         let activeX = sidePad;
         let activeW = 24;
         let found = false;
-        let visibleCount = 0;
 
-        for (let id = 1; id <= _count; id++) {
+        for (let i = 0; i < _ids.length; i++) {
+            const id = _ids[i];
             const w = targetWidthFor(id);
-            if (w <= 0)
-                continue;
-            if (visibleCount > 0)
+            if (i > 0)
                 cursor += itemSpacing;
             if (id === _active) {
                 activeX = cursor;
@@ -68,7 +108,6 @@ Item {
                 found = true;
             }
             cursor += w;
-            visibleCount++;
         }
 
         return {
@@ -117,12 +156,14 @@ Item {
         }
     }
 
-    // Wheel anywhere on workspaces to switch prev/next
+    // Wheel anywhere on workspaces to switch prev/next on THIS monitor
     MouseArea {
         anchors.fill: parent
         acceptedButtons: Qt.NoButton
         onWheel: function(wheel) {
-            HyprlandService.stepWorkspace(wheel.angleDelta.y > 0 ? -1 : 1);
+            if (wheel.angleDelta.y === 0)
+                return;
+            HyprlandService.stepWorkspaceOnScreen(wheel.angleDelta.y > 0 ? -1 : 1, root.barScreen);
         }
     }
 
@@ -134,19 +175,17 @@ Item {
 
         Repeater {
             id: wsRepeater
-            model: root.wsCount
+            model: root.workspaceIds
 
             Item {
                 id: wsDelegate
-                required property int index
+                required property int modelData
 
-                readonly property int wsId: index + 1
+                readonly property int wsId: modelData
                 readonly property bool isActive: wsId === root.activeWsId
                 readonly property bool isOccupied: HyprlandService.isWorkspaceOccupied(wsId)
                 readonly property bool isUrgent: HyprlandService.isWorkspaceUrgent(wsId)
-                readonly property bool shouldShow: root.isShown(wsId)
 
-                visible: shouldShow
                 height: root.height - 4
                 width: root.targetWidthFor(wsId)
 
@@ -186,6 +225,7 @@ Item {
                     visible: root.wsStyle !== "dots"
                     anchors.centerIn: parent
                     text: root.labelFor(wsDelegate.wsId)
+                    textFormat: Text.PlainText
                     font.family: root.wsStyle === "roman" ? Theme.fontSans : Theme.fontMono
                     font.pixelSize: Theme.fontCaption
                     font.weight: wsDelegate.isActive ? Font.Bold : (wsDelegate.isOccupied ? Font.Medium : Font.Normal)
@@ -217,7 +257,7 @@ Item {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: HyprlandService.switchWorkspace(wsDelegate.wsId)
+                    onClicked: HyprlandService.switchWorkspaceOnScreen(wsDelegate.wsId, root.barScreen)
                 }
             }
         }

@@ -12,6 +12,7 @@ Singleton {
     property real cpuPercent: 0
     property int cpuTemp: 0
     property var cpuCores: []
+    readonly property ListModel cpuCoreModel: ListModel {}
     property string loadAvg: "0.00"
 
     // Memory & Swap
@@ -82,15 +83,38 @@ Singleton {
         return `${m}m`;
     }
 
+    function _syncCoreModel(coreUsages: var): void {
+        while (cpuCoreModel.count > coreUsages.length)
+            cpuCoreModel.remove(cpuCoreModel.count - 1);
+        for (let i = 0; i < coreUsages.length; i++) {
+            if (i < cpuCoreModel.count)
+                cpuCoreModel.setProperty(i, "usage", coreUsages[i]);
+            else
+                cpuCoreModel.append({ usage: coreUsages[i] });
+        }
+    }
+
     function parseSample(raw: string): void {
         const now = Date.now();
-        const dtSec = _prevTimeMs > 0 ? Math.max(0.2, (now - _prevTimeMs) / 1000.0) : 1.0;
+        const staleThresholdMs = Math.max(4000, Config.dashboard.pollIntervalMs * 2.5);
+        const wasIdleGap = _prevTimeMs > 0 && (now - _prevTimeMs) > staleThresholdMs;
+
+        if (wasIdleGap) {
+            _prevCpu = null;
+            _prevCores = ({});
+            _prevRx = -1;
+            _prevTx = -1;
+        }
+
+        const dtSec = (_prevTimeMs > 0 && !wasIdleGap) ? Math.max(0.2, (now - _prevTimeMs) / 1000.0) : 1.0;
         _prevTimeMs = now;
 
         const lines = raw.split("\n");
         let coreUsages = [];
         let memTotalKb = 0, memAvailKb = 0, swapTotalKb = 0, swapFreeKb = 0;
         let rxSum = 0, txSum = 0;
+        let hadCpuDelta = false;
+        let hadNetDelta = false;
 
         for (let i = 0; i < lines.length; i++) {
             const line = lines[i].trim();
@@ -110,8 +134,10 @@ Singleton {
                     if (_prevCpu) {
                         const dTotal = total - _prevCpu.total;
                         const dIdle = idle - _prevCpu.idle;
-                        if (dTotal > 0)
+                        if (dTotal > 0) {
                             cpuPercent = Math.max(0, Math.min(100, ((dTotal - dIdle) / dTotal) * 100));
+                            hadCpuDelta = true;
+                        }
                     }
                     _prevCpu = { total: total, idle: idle };
                 } else if (key.startsWith("cpu")) {
@@ -178,8 +204,13 @@ Singleton {
             }
         }
 
-        if (coreUsages.length > 0)
+        if (coreUsages.length > 0 && hadCpuDelta) {
             cpuCores = coreUsages;
+            _syncCoreModel(coreUsages);
+        } else if (coreUsages.length > 0 && cpuCoreModel.count === 0) {
+            cpuCores = coreUsages;
+            _syncCoreModel(coreUsages);
+        }
 
         if (memTotalKb > 0) {
             const usedKb = Math.max(0, memTotalKb - memAvailKb);
@@ -195,18 +226,29 @@ Singleton {
             swapUsedGb = 0;
         }
 
-        if (_prevRx >= 0 && rxSum >= _prevRx)
+        if (_prevRx >= 0 && rxSum >= _prevRx) {
             netRxBps = (rxSum - _prevRx) / dtSec;
-        if (_prevTx >= 0 && txSum >= _prevTx)
+            hadNetDelta = true;
+        }
+        if (_prevTx >= 0 && txSum >= _prevTx) {
             netTxBps = (txSum - _prevTx) / dtSec;
+            hadNetDelta = true;
+        }
         _prevRx = rxSum;
         _prevTx = txSum;
 
-        cpuHistory = _pushHistory(cpuHistory, cpuPercent);
+        if (hadCpuDelta)
+            cpuHistory = _pushHistory(cpuHistory, cpuPercent);
         gpuHistory = _pushHistory(gpuHistory, gpuPercent);
         memHistory = _pushHistory(memHistory, memPercent);
-        netRxHistory = _pushHistory(netRxHistory, netRxBps);
-        netTxHistory = _pushHistory(netTxHistory, netTxBps);
+        if (hadNetDelta) {
+            netRxHistory = _pushHistory(netRxHistory, netRxBps);
+            netTxHistory = _pushHistory(netTxHistory, netTxBps);
+        }
+
+        // After an idle gap reset, grab one quick delta sample so charts update promptly
+        if (wasIdleGap && ShellState.dashboardOpen)
+            baselineFollowupTimer.restart();
     }
 
     Process {
@@ -232,9 +274,36 @@ Singleton {
         }
     }
 
+    Process {
+        id: uptimeProc
+        command: ["cat", "/proc/uptime"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const secs = Number((this.text || "").trim().split(/\s+/)[0]) || 0;
+                if (secs > 0)
+                    sys.uptimeText = sys.formatUptime(secs);
+            }
+        }
+    }
+
     function pollNow(): void {
         if (!probeProc.running)
             probeProc.running = true;
+    }
+
+    function refreshUptime(): void {
+        if (!uptimeProc.running)
+            uptimeProc.running = true;
+    }
+
+    Timer {
+        id: baselineFollowupTimer
+        interval: 350
+        repeat: false
+        onTriggered: {
+            if (ShellState.dashboardOpen)
+                sys.pollNow();
+        }
     }
 
     Timer {
@@ -246,6 +315,6 @@ Singleton {
         onTriggered: sys.pollNow()
     }
 
-    // Grab an initial baseline sample right at startup so first hover is instant
-    Component.onCompleted: pollNow()
+    // Grab an initial lightweight uptime at startup; full probe runs when Dashboard opens
+    Component.onCompleted: refreshUptime()
 }

@@ -8,6 +8,8 @@ set -euo pipefail
 #   ./setup.sh --no-packages    # Skip pacman package installation
 #   ./setup.sh --no-flatpak     # Skip Flathub Flatpak installation
 #   ./setup.sh --no-sddm        # Skip SDDM theme installation
+#   ./setup.sh --no-firefox     # Skip Firefox CSS wiring
+#   ./setup.sh --no-services    # Skip enabling NetworkManager/bluetooth/sddm system services
 #   ./setup.sh --copy           # Copy configs instead of symlinking
 # ==============================================================================
 
@@ -16,6 +18,7 @@ INSTALL_PKGS=1
 INSTALL_FLATPAKS=1
 INSTALL_SDDM=1
 INSTALL_FIREFOX=1
+ENABLE_SERVICES=1
 LINK_MODE="symlink"
 BACKUP_DIR="$HOME/.config-backup-$(date '+%Y%m%d-%H%M%S')"
 BACKED_UP=0
@@ -26,9 +29,10 @@ for arg in "$@"; do
         --no-flatpak)  INSTALL_FLATPAKS=0 ;;
         --no-sddm)     INSTALL_SDDM=0 ;;
         --no-firefox)  INSTALL_FIREFOX=0 ;;
+        --no-services) ENABLE_SERVICES=0 ;;
         --copy)        LINK_MODE="copy" ;;
         -h|--help)
-            sed -n '3,12p' "$0"
+            sed -n '3,14p' "$0"
             exit 0
             ;;
         *)
@@ -76,17 +80,19 @@ if [[ "$INSTALL_PKGS" -eq 1 ]]; then
         fi
         PKGS+=("$p")
     done
-    sudo pacman -S --needed "${PKGS[@]}"
+    # Full sync + upgrade to avoid Arch partial-upgrade breakage
+    sudo pacman -Syu --needed "${PKGS[@]}"
 else
     echo "    Skipping pacman (--no-packages)."
 fi
 
-echo "==> [2/8] Installing Flathub Flatpak apps & theming overrides..."
+echo "==> [2/8] Installing Flathub Flatpak apps (user scope) & theming overrides..."
 if [[ "$INSTALL_FLATPAKS" -eq 1 ]] && command -v flatpak >/dev/null 2>&1 && [[ -f "$REPO_ROOT/flatpaks.txt" ]]; then
-    flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+    # Use --user scope throughout so TTY installs work without a running Polkit agent
+    flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
     mapfile -t FLATPAKS < <(grep -vE '^\s*(#|$)' "$REPO_ROOT/flatpaks.txt")
     if [[ "${#FLATPAKS[@]}" -gt 0 ]]; then
-        flatpak install -y --noninteractive flathub "${FLATPAKS[@]}"
+        flatpak install --user -y --noninteractive flathub "${FLATPAKS[@]}"
     fi
     # Allow Flatpak apps read-only access to Quiet Glass GTK themes, icons & Bibata cursor
     flatpak override --user \
@@ -115,8 +121,9 @@ deploy_path "$REPO_ROOT/config/starship.toml" "$HOME/.config/starship.toml"
 deploy_path "$REPO_ROOT/config/fastfetch" "$HOME/.config/fastfetch"
 deploy_path "$REPO_ROOT/config/systemd/user/quickshell.service" "$HOME/.config/systemd/user/quickshell.service"
 
-# Render portable qt6ct.conf with current user's $HOME
+# Back up any existing qt6ct.conf before rendering portable template with current user's $HOME
 mkdir -p "$HOME/.config/qt6ct/colors"
+backup_if_needed "$HOME/.config/qt6ct/qt6ct.conf"
 sed "s|@HOME@|$HOME|g" "$REPO_ROOT/config/qt6ct/qt6ct.conf.template" > "$HOME/.config/qt6ct/qt6ct.conf"
 
 chmod +x "$HOME/.config/quickshell/scripts/apply-theme.py" \
@@ -132,12 +139,31 @@ if [[ -d "$REPO_ROOT/assets/wallpapers" ]]; then
     cp -n "$REPO_ROOT/assets/wallpapers/"* "$HOME/Pictures/Wallpapers/" 2>/dev/null || true
 fi
 
-echo "==> [5/8] Configuring user systemd services (mask dunst, enable quickshell & polkit)..."
+echo "==> [5/8] Configuring user & system services..."
 systemctl --user daemon-reload 2>/dev/null || true
 systemctl --user stop dunst.service 2>/dev/null || true
 systemctl --user mask dunst.service 2>/dev/null || true
 systemctl --user enable hyprpolkitagent.service 2>/dev/null || true
 systemctl --user enable quickshell.service 2>/dev/null || true
+
+if [[ "$ENABLE_SERVICES" -eq 1 ]]; then
+    SYS_UNITS=()
+    for unit in NetworkManager.service bluetooth.service; do
+        if systemctl list-unit-files "$unit" >/dev/null 2>&1; then
+            SYS_UNITS+=("$unit")
+        fi
+    done
+    if [[ "$INSTALL_SDDM" -eq 1 ]] && systemctl list-unit-files sddm.service >/dev/null 2>&1; then
+        SYS_UNITS+=("sddm.service")
+    fi
+    if [[ "${#SYS_UNITS[@]}" -gt 0 ]]; then
+        echo "    Enabling system services: ${SYS_UNITS[*]}"
+        sudo systemctl enable "${SYS_UNITS[@]}" || true
+    fi
+else
+    echo "    Skipping system service enablement (--no-services)."
+    echo "    Enable manually if needed: sudo systemctl enable NetworkManager.service bluetooth.service sddm.service"
+fi
 
 echo "==> [6/8] Wiring Firefox Quiet Glass CSS, default file manager (Nautilus) & Fish shell..."
 if command -v xdg-mime >/dev/null 2>&1; then

@@ -2,164 +2,206 @@ pragma Singleton
 
 import QtQuick
 import Quickshell
-import Quickshell.Io
+import Quickshell.Bluetooth
 
 Singleton {
     id: bt
 
-    property bool available: false
-    property bool powered: false
-    property bool scanning: false
-    property bool busy: false
-    property int connectedCount: 0
-    property string connectedDeviceName: ""
+    readonly property BluetoothAdapter adapter: Bluetooth.defaultAdapter
+    readonly property bool available: adapter !== null
+    readonly property bool powered: available && adapter.enabled
+    readonly property bool scanning: available && adapter.discovering
+    readonly property bool busy: available && (
+        adapter.state === BluetoothAdapterState.Enabling
+        || adapter.state === BluetoothAdapterState.Disabling
+    )
+
     property string statusMessage: ""
+    property string _pendingPairConnectMac: ""
 
-    // Array of { mac, name, connected, paired, battery }
-    property var devices: []
-
-    function parseState(raw: string): void {
-        const lines = raw.split("\n");
-        let hasCtrl = false;
-        let isPow = false;
-        let devs = [];
-        let connCount = 0;
-        let firstConnName = "";
-
-        for (let i = 0; i < lines.length; i++) {
-            const line = lines[i].trim();
-            if (!line)
+    readonly property var devices: {
+        const list = Bluetooth.devices.values;
+        const out = [];
+        for (let i = 0; i < list.length; i++) {
+            const d = list[i];
+            if (!d || !d.address)
                 continue;
-            if (line === "CTRL_OK") {
-                hasCtrl = true;
-            } else if (line.startsWith("POWER ")) {
-                isPow = line.substring(6).trim().toLowerCase() === "yes";
-            } else if (line.startsWith("DEV ")) {
-                const parts = line.substring(4).split("|");
-                if (parts.length >= 4) {
-                    const mac = parts[0].trim();
-                    const connected = parts[1].trim() === "yes";
-                    const paired = parts[2].trim() === "yes";
-                    const battery = parts[3].trim();
-                    const name = parts.slice(4).join("|").trim() || mac;
-                    if (connected) {
-                        connCount++;
-                        if (!firstConnName)
-                            firstConnName = name;
-                    }
-                    devs.push({
-                        mac: mac,
-                        name: name,
-                        connected: connected,
-                        paired: paired,
-                        battery: battery
-                    });
-                }
+            let bat = "";
+            if (d.batteryAvailable && !isNaN(d.battery)) {
+                const pct = d.battery <= 1.0 ? Math.round(d.battery * 100) : Math.round(d.battery);
+                bat = `${Math.max(0, Math.min(100, pct))}%`;
             }
+            out.push({
+                mac: String(d.address),
+                name: String(d.name || d.deviceName || d.address),
+                connected: !!d.connected,
+                paired: !!d.paired,
+                pairing: !!d.pairing,
+                connecting: d.state === BluetoothDeviceState.Connecting || d.state === BluetoothDeviceState.Disconnecting,
+                battery: bat,
+                deviceObj: d
+            });
         }
-
-        devs.sort(function(a, b) {
+        out.sort(function(a, b) {
             if (a.connected !== b.connected)
                 return a.connected ? -1 : 1;
             if (a.paired !== b.paired)
                 return a.paired ? -1 : 1;
             return a.name.localeCompare(b.name);
         });
+        return out;
+    }
 
-        available = hasCtrl;
-        powered = hasCtrl && isPow;
-        connectedCount = connCount;
-        connectedDeviceName = firstConnName;
-        devices = devs;
+    readonly property int connectedCount: {
+        const list = devices;
+        let c = 0;
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].connected)
+                c++;
+        }
+        return c;
+    }
+
+    readonly property string connectedDeviceName: {
+        const list = devices;
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].connected)
+                return list[i].name;
+        }
+        return "";
+    }
+
+    function _isValidMac(mac: string): bool {
+        return /^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$/.test(String(mac || ""));
+    }
+
+    function _deviceByMac(mac: string): var {
+        const target = String(mac || "").toUpperCase();
+        const list = Bluetooth.devices.values;
+        for (let i = 0; i < list.length; i++) {
+            const d = list[i];
+            if (d && String(d.address || "").toUpperCase() === target)
+                return d;
+        }
+        return null;
     }
 
     function refresh(): void {
-        if (!refreshProc.running)
-            refreshProc.running = true;
+        // Native Quickshell.Bluetooth D-Bus bindings stay live without subprocess polling
+        if (_pendingPairConnectMac.length > 0) {
+            const d = _deviceByMac(_pendingPairConnectMac);
+            if (d && d.paired && !d.connected) {
+                _pendingPairConnectMac = "";
+                d.connect();
+            }
+        }
     }
 
     function togglePower(): void {
-        if (actionProc.running || !available)
+        if (!adapter)
             return;
-        busy = true;
-        const next = powered ? "off" : "on";
-        statusMessage = powered ? "Powering Bluetooth off..." : "Powering Bluetooth on...";
-        actionProc.command = ["bluetoothctl", "power", next];
-        actionProc.running = true;
+        statusMessage = adapter.enabled ? "Powering Bluetooth off..." : "Powering Bluetooth on...";
+        adapter.enabled = !adapter.enabled;
+        statusClearTimer.restart();
     }
 
     function toggleDevice(mac: string, isConnected: bool): void {
-        if (actionProc.running || !mac)
+        if (!_isValidMac(mac)) {
+            statusMessage = "Invalid device address";
+            statusClearTimer.restart();
             return;
-        busy = true;
-        statusMessage = isConnected ? "Disconnecting..." : "Connecting...";
-        const cmd = isConnected ? "disconnect" : "connect";
-        actionProc.command = ["bash", "-c", `bluetoothctl ${cmd} "${mac}"`];
-        actionProc.running = true;
+        }
+        const dev = _deviceByMac(mac);
+        if (!dev) {
+            statusMessage = "Device unavailable";
+            statusClearTimer.restart();
+            return;
+        }
+
+        if (isConnected || dev.connected) {
+            statusMessage = `Disconnecting ${dev.name || mac}...`;
+            dev.disconnect();
+        } else if (!dev.paired) {
+            statusMessage = `Pairing ${dev.name || mac}...`;
+            _pendingPairConnectMac = mac.toUpperCase();
+            dev.trusted = true;
+            dev.pair();
+            pairConnectPoll.restart();
+        } else {
+            statusMessage = `Connecting ${dev.name || mac}...`;
+            dev.trusted = true;
+            dev.connect();
+        }
+        statusClearTimer.restart();
     }
 
     function startScan(): void {
-        if (scanProc.running || !powered)
+        if (!adapter || !adapter.enabled)
             return;
-        scanning = true;
+        if (adapter.discovering) {
+            stopScan();
+            return;
+        }
         statusMessage = "Scanning for devices (8s)...";
-        scanProc.command = ["bash", "-c", "bluetoothctl --timeout 8 scan on >/dev/null 2>&1 || true"];
-        scanProc.running = true;
+        adapter.discovering = true;
+        scanStopTimer.restart();
     }
 
-    Process {
-        id: refreshProc
-        command: [
-            "bash", "-c",
-            "info=$(bluetoothctl show 2>/dev/null); "
-            + "if echo \"$info\" | grep -q 'Controller '; then "
-            + "  echo CTRL_OK; "
-            + "  pow=$(echo \"$info\" | awk '/Powered:/{print $2; exit}'); "
-            + "  echo \"POWER ${pow:-no}\"; "
-            + "  bluetoothctl devices 2>/dev/null | while read -r _ mac rest; do "
-            + "    [ -z \"$mac\" ] && continue; "
-            + "    di=$(bluetoothctl info \"$mac\" 2>/dev/null); "
-            + "    c=$(echo \"$di\" | awk '/Connected:/{print $2; exit}'); "
-            + "    p=$(echo \"$di\" | awk '/Paired:/{print $2; exit}'); "
-            + "    b=$(echo \"$di\" | sed -n 's/.*Battery Percentage:.*(\\([0-9]*\\)).*/\\1%/p' | head -n1); "
-            + "    echo \"DEV ${mac}|${c:-no}|${p:-no}|${b}|${rest}\"; "
-            + "  done; "
-            + "fi"
-        ]
-        stdout: StdioCollector {
-            onStreamFinished: bt.parseState(this.text)
-        }
+    function stopScan(): void {
+        scanStopTimer.stop();
+        if (adapter && adapter.discovering)
+            adapter.discovering = false;
+        if (statusMessage.startsWith("Scanning"))
+            statusMessage = "";
     }
 
-    Process {
-        id: actionProc
-        stdout: StdioCollector {}
-        stderr: StdioCollector {}
-        onExited: function(code) {
-            bt.busy = false;
-            if (code !== 0)
-                bt.statusMessage = "Bluetooth action failed";
-            else
-                bt.statusMessage = "";
-            bt.refresh();
-        }
+    Timer {
+        id: scanStopTimer
+        interval: 8000
+        repeat: false
+        onTriggered: bt.stopScan()
     }
 
-    Process {
-        id: scanProc
-        onExited: {
-            bt.scanning = false;
-            bt.statusMessage = "";
-            bt.refresh();
+    Timer {
+        id: pairConnectPoll
+        interval: 1200
+        repeat: true
+        property int attempts: 0
+        onTriggered: {
+            attempts++;
+            if (!bt._pendingPairConnectMac || attempts > 12) {
+                attempts = 0;
+                bt._pendingPairConnectMac = "";
+                stop();
+                return;
+            }
+            const dev = bt._deviceByMac(bt._pendingPairConnectMac);
+            if (!dev) {
+                attempts = 0;
+                bt._pendingPairConnectMac = "";
+                stop();
+                return;
+            }
+            if (dev.paired) {
+                attempts = 0;
+                bt._pendingPairConnectMac = "";
+                stop();
+                if (!dev.connected) {
+                    bt.statusMessage = `Connecting ${dev.name || dev.address}...`;
+                    dev.connect();
+                    statusClearTimer.restart();
+                }
+            }
         }
     }
 
     Timer {
-        interval: 12000
-        repeat: true
-        running: true
-        onTriggered: bt.refresh()
+        id: statusClearTimer
+        interval: 3500
+        repeat: false
+        onTriggered: {
+            if (!bt.scanning)
+                bt.statusMessage = "";
+        }
     }
-
-    Component.onCompleted: refresh()
 }

@@ -51,7 +51,7 @@ ShellRoot {
         }
 
         function openDashboard(tabIndex: int): void {
-            ShellState.openDashboard(tabIndex, null);
+            ShellState.openDashboard(Math.max(0, Math.min(4, tabIndex)), null);
         }
 
         function closeDashboard(): void {
@@ -115,7 +115,7 @@ ShellRoot {
         }
 
         function openSettings(tabIndex: int): void {
-            ShellState.openSettings(tabIndex);
+            ShellState.openSettings(Math.max(0, Math.min(5, tabIndex)));
         }
 
         function setPreset(name: string): void {

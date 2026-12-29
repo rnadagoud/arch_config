@@ -13,6 +13,7 @@ ColumnLayout {
     property string suffix: ""
     property int decimals: 2
     property bool showHeader: label.length > 0
+    property bool wheelEnabled: false
 
     signal moved(real newValue)
 
@@ -29,14 +30,12 @@ ColumnLayout {
         const clamped = Math.max(0, Math.min(1, ratio));
         let raw = from + clamped * (to - from);
         if (stepSize > 0)
-            raw = Math.round(raw / stepSize) * stepSize;
+            raw = Math.round((raw - from) / stepSize) * stepSize + from;
         raw = Math.max(from, Math.min(to, raw));
         // Avoid floating point noise
         const rounded = Number(raw.toFixed(Math.max(decimals, 3)));
-        if (rounded !== value) {
-            value = rounded;
+        if (rounded !== value)
             moved(rounded);
-        }
     }
 
     RowLayout {
@@ -92,10 +91,11 @@ ColumnLayout {
 
             Rectangle {
                 id: fillBar
+                visible: root.norm > 0.0001
                 anchors.left: parent.left
                 anchors.top: parent.top
                 anchors.bottom: parent.bottom
-                width: Math.max(height, parent.width * root.norm)
+                width: root.norm > 0.0001 ? Math.max(height, parent.width * root.norm) : 0
                 radius: height / 2
                 color: Theme.accent
 
@@ -152,21 +152,29 @@ ColumnLayout {
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             onPressed: function(mouse) {
+                if (width <= 0)
+                    return;
                 root.applyRatio(mouse.x / width);
             }
             onPositionChanged: function(mouse) {
-                if (pressed)
+                if (pressed && width > 0)
                     root.applyRatio(mouse.x / width);
             }
             onWheel: function(wheel) {
+                if (wheel.angleDelta.y === 0 || (!root.wheelEnabled && !(wheel.modifiers & Qt.ControlModifier))) {
+                    wheel.accepted = false;
+                    return;
+                }
+                wheel.accepted = true;
                 const dir = wheel.angleDelta.y > 0 ? 1 : -1;
                 const step = root.stepSize > 0 ? root.stepSize : (root.to - root.from) / 20;
-                const next = Math.max(root.from, Math.min(root.to, root.value + dir * step));
+                let next = root.value + dir * step;
+                if (root.stepSize > 0)
+                    next = Math.round((next - root.from) / root.stepSize) * root.stepSize + root.from;
+                next = Math.max(root.from, Math.min(root.to, next));
                 const rounded = Number(next.toFixed(Math.max(root.decimals, 3)));
-                if (rounded !== root.value) {
-                    root.value = rounded;
+                if (rounded !== root.value)
                     root.moved(rounded);
-                }
             }
         }
     }

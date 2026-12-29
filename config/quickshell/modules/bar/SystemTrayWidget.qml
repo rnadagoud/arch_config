@@ -45,6 +45,8 @@ Row {
                 width: Config.bar.trayIconSize
                 height: Config.bar.trayIconSize
                 source: modelData.icon
+                asynchronous: true
+                sourceSize: Qt.size(Config.bar.trayIconSize * 2, Config.bar.trayIconSize * 2)
                 smooth: true
                 mipmap: true
                 fillMode: Image.PreserveAspectFit
@@ -58,7 +60,12 @@ Row {
                 cursorShape: Qt.PointingHandCursor
                 onClicked: function(mouse) {
                     if (mouse.button === Qt.LeftButton) {
-                        modelData.activate();
+                        if (modelData.onlyMenu && modelData.hasMenu && root.panelWindow) {
+                            const pos = traySlot.mapToItem(null, mouse.x, traySlot.height + 4);
+                            modelData.display(root.panelWindow, pos.x, pos.y);
+                        } else {
+                            modelData.activate();
+                        }
                     } else if (mouse.button === Qt.MiddleButton) {
                         modelData.secondaryActivate();
                     } else if (mouse.button === Qt.RightButton) {

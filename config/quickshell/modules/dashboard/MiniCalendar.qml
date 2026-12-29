@@ -1,6 +1,8 @@
 import QtQuick
 import QtQuick.Layouts
+import Quickshell
 import "../../theme"
+import "../../services"
 import "../../components"
 
 GlassSurface {
@@ -9,6 +11,18 @@ GlassSurface {
     tier: "elevated"
     radius: Theme.radiusMd
     clip: true
+
+    // Updates at hour/midnight rollover while Dashboard is open (zero idle cost when closed)
+    SystemClock {
+        id: dayClock
+        precision: SystemClock.Hours
+        enabled: ShellState.dashboardOpen
+    }
+
+    readonly property date todayObj: dayClock.date
+    readonly property int todayYear: todayObj.getFullYear()
+    readonly property int todayMonth: todayObj.getMonth()
+    readonly property int todayDay: todayObj.getDate()
 
     property int viewYear: new Date().getFullYear()
     property int viewMonth: new Date().getMonth() // 0..11
@@ -19,8 +33,7 @@ GlassSurface {
     ]
     readonly property var dayHeaders: ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]
 
-    readonly property var todayObj: new Date()
-    readonly property bool isCurrentMonth: viewYear === todayObj.getFullYear() && viewMonth === todayObj.getMonth()
+    readonly property bool isCurrentMonth: viewYear === todayYear && viewMonth === todayMonth
 
     function stepMonth(delta: int): void {
         let m = viewMonth + delta;
@@ -45,10 +58,9 @@ GlassSurface {
     readonly property var calendarCells: {
         const y = viewYear;
         const m = viewMonth;
-        const now = new Date();
-        const todayY = now.getFullYear();
-        const todayM = now.getMonth();
-        const todayD = now.getDate();
+        const todayY = todayYear;
+        const todayM = todayMonth;
+        const todayD = todayDay;
 
         const firstDayJs = new Date(y, m, 1).getDay(); // 0=Sun..6=Sat
         const offset = (firstDayJs + 6) % 7;           // Monday-first 0..6

@@ -1,7 +1,7 @@
-/* Quiet Glass Dynamic Firefox New Tab & Internal Pages */
+/* Quiet Glass Dynamic Firefox New Tab & Home Pages */
 @import "quiet-glass-colors.css";
 
-@-moz-document url("about:newtab"), url("about:home"), url("about:blank") {
+@-moz-document url("about:newtab"), url("about:home") {
     body {
         background-color: var(--qg-bg) !important;
         color: var(--qg-text) !important;

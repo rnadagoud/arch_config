@@ -16,8 +16,12 @@ Item {
     signal clicked()
     signal pickerRequested()
 
-    readonly property bool bodyHovered: bodyMouse.containsMouse
+    readonly property bool bodyHovered: tileHover.hovered
     readonly property bool bodyPressed: bodyMouse.pressed
+
+    HoverHandler {
+        id: tileHover
+    }
 
     implicitWidth: 76
     implicitHeight: 84
@@ -110,6 +114,7 @@ Item {
             Layout.fillWidth: true
             horizontalAlignment: Text.AlignHCenter
             text: root.title
+            textFormat: Text.PlainText
             font.family: Theme.fontSans
             font.pixelSize: Theme.fontCaption
             font.weight: root.active ? Font.DemiBold : Font.Medium
@@ -128,6 +133,7 @@ Item {
             Layout.fillWidth: true
             horizontalAlignment: Text.AlignHCenter
             text: root.subtitle
+            textFormat: Text.PlainText
             font.family: Theme.fontSans
             font.pixelSize: Theme.fontMicro
             renderType: Text.NativeRendering

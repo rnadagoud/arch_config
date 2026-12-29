@@ -1,27 +1,32 @@
-function extract --description "Extract common archive formats"
-    if test (count $argv) -ne 1; or not test -f "$argv[1]"
+function extract --description "Extract common archive formats safely"
+    if test (count $argv) -ne 1; or not test -f -- "$argv[1]"
         echo "Usage: extract <archive-file>"
         return 1
     end
-    switch $argv[1]
+    set -l file "$argv[1]"
+    # Prefix relative paths with ./ to prevent option injection (e.g. filenames starting with '-')
+    if not string match -q '/*' -- "$file"
+        set file "./$file"
+    end
+    switch $file
         case '*.tar.bz2' '*.tbz2'
-            tar xjf "$argv[1]"
+            tar xjf "$file"
         case '*.tar.gz' '*.tgz'
-            tar xzf "$argv[1]"
+            tar xzf "$file"
         case '*.tar.xz' '*.txz'
-            tar xJf "$argv[1]"
+            tar xJf "$file"
         case '*.tar.zst' '*.tzst'
-            tar --zstd -xf "$argv[1]"
+            tar --zstd -xf "$file"
         case '*.tar'
-            tar xf "$argv[1]"
+            tar xf "$file"
         case '*.zip'
-            unzip "$argv[1]"
+            unzip -- "$file"
         case '*.gz'
-            gunzip "$argv[1]"
+            gunzip -- "$file"
         case '*.bz2'
-            bunzip2 "$argv[1]"
+            bunzip2 -- "$file"
         case '*.7z'
-            7z x "$argv[1]"
+            7z x -- "$file"
         case '*'
             echo "Unsupported archive format: $argv[1]"
             return 1

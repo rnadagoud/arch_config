@@ -66,6 +66,7 @@ Item {
                         }
                         Text {
                             text: WeatherService.conditionText
+                            textFormat: Text.PlainText
                             font.family: Theme.fontSans
                             font.pixelSize: Theme.fontTitle
                             font.weight: Font.Medium
@@ -77,9 +78,12 @@ Item {
                         text: WeatherService.ready
                             ? `${WeatherService.locationName}  ·  Feels ${WeatherService.formatTemp(WeatherService.feelsLike)}  ·  Humidity ${WeatherService.humidity}%  ·  Wind ${Math.round(WeatherService.windSpeed)} km/h`
                             : (WeatherService.errorText || "Fetching Open-Meteo forecast...")
+                        textFormat: Text.PlainText
                         font.family: Theme.fontSans
                         font.pixelSize: Theme.fontCaption
                         color: Theme.textSecondary
+                        Layout.fillWidth: true
+                        elide: Text.ElideRight
                     }
                 }
 
@@ -94,13 +98,30 @@ Item {
                         spacing: Theme.spaceXs
 
                         GlassTextField {
+                            id: cityField
                             Layout.fillWidth: true
                             text: Config.dashboard.weatherLocation
                             placeholder: "City (empty = auto)"
+                            onEdited: {
+                                if (!ShellState.dashboardPinned)
+                                    ShellState.dashboardPinned = true;
+                            }
                             onSubmitted: function(val) {
                                 Config.dashboard.weatherLocation = val.trim();
                                 Config.save();
                             }
+                            onEditingFinished: function(val) {
+                                const clean = val.trim();
+                                if (clean !== Config.dashboard.weatherLocation) {
+                                    Config.dashboard.weatherLocation = clean;
+                                    Config.save();
+                                }
+                            }
+                            onCleared: {
+                                Config.dashboard.weatherLocation = "";
+                                Config.save();
+                            }
+                            onEscapePressed: ShellState.closeDashboard()
                         }
                     }
 
@@ -234,6 +255,7 @@ Item {
                         Text {
                             Layout.fillWidth: true
                             text: modelData.text
+                            textFormat: Text.PlainText
                             font.family: Theme.fontSans
                             font.pixelSize: Theme.fontCaption
                             color: Theme.textSecondary
@@ -266,8 +288,8 @@ Item {
 
                             Rectangle {
                                 anchors.verticalCenter: parent.verticalCenter
-                                x: parent.width * 0.15
-                                width: parent.width * 0.7
+                                x: parent.width * (modelData.barStart !== undefined ? modelData.barStart : 0.15)
+                                width: Math.max(8, parent.width * (modelData.barWidth !== undefined ? modelData.barWidth : 0.7))
                                 height: parent.height
                                 radius: 3
                                 color: Theme.accent

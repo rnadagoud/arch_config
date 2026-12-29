@@ -31,7 +31,13 @@ Scope {
 
             exclusiveZone: -1
 
-            // Dual-buffer smooth GPU crossfade (eliminates black flash between wallpapers)
+            // Decode wallpapers at monitor resolution instead of native 4K RGBA bitmaps
+            readonly property size targetSourceSize: screen
+                ? Qt.size(Math.max(1, screen.width), Math.max(1, screen.height))
+                : Qt.size(Math.max(1, width), Math.max(1, height))
+
+            // Dual-buffer smooth GPU crossfade (clears inactive buffer after fade
+            // to halve RAM usage AND prevent A -> B -> A crossfade stalls)
             property bool showBufferA: true
             property string sourceA: ""
             property string sourceB: ""
@@ -42,22 +48,39 @@ Scope {
                     sourceB = "";
                     return;
                 }
-                const url = p.startsWith("file://") ? p : ("file://" + p);
+                const url = WallpaperService.toFileUrl(p);
                 if (showBufferA) {
                     if (sourceA === url)
                         return;
+                    if (sourceB === url && imgB.status === Image.Ready) {
+                        showBufferA = false;
+                        return;
+                    }
                     sourceB = url;
                 } else {
                     if (sourceB === url)
                         return;
+                    if (sourceA === url && imgA.status === Image.Ready) {
+                        showBufferA = true;
+                        return;
+                    }
                     sourceA = url;
                 }
             }
 
+            function releaseInactiveBuffer(): void {
+                if (showBufferA && imgB.opacity <= 0.001 && sourceB.length > 0)
+                    sourceB = "";
+                else if (!showBufferA && imgA.opacity <= 0.001 && sourceA.length > 0)
+                    sourceA = "";
+            }
+
+            onShowBufferAChanged: Qt.callLater(releaseInactiveBuffer)
+
             Component.onCompleted: {
                 const init = WallpaperService.currentPath;
                 if (init && init.length > 0) {
-                    sourceA = init.startsWith("file://") ? init : ("file://" + init);
+                    sourceA = WallpaperService.toFileUrl(init);
                     showBufferA = true;
                 }
             }
@@ -82,6 +105,7 @@ Scope {
                 id: imgA
                 anchors.fill: parent
                 source: bgWin.sourceA
+                sourceSize: bgWin.targetSourceSize
                 asynchronous: true
                 cache: false
                 smooth: true
@@ -91,6 +115,11 @@ Scope {
                 onStatusChanged: {
                     if (status === Image.Ready && !bgWin.showBufferA && source.toString().length > 0)
                         bgWin.showBufferA = true;
+                }
+
+                onOpacityChanged: {
+                    if (opacity <= 0.001 && !bgWin.showBufferA && bgWin.sourceA.length > 0)
+                        bgWin.sourceA = "";
                 }
 
                 Behavior on opacity {
@@ -107,6 +136,7 @@ Scope {
                 id: imgB
                 anchors.fill: parent
                 source: bgWin.sourceB
+                sourceSize: bgWin.targetSourceSize
                 asynchronous: true
                 cache: false
                 smooth: true
@@ -116,6 +146,11 @@ Scope {
                 onStatusChanged: {
                     if (status === Image.Ready && bgWin.showBufferA && source.toString().length > 0)
                         bgWin.showBufferA = false;
+                }
+
+                onOpacityChanged: {
+                    if (opacity <= 0.001 && bgWin.showBufferA && bgWin.sourceB.length > 0)
+                        bgWin.sourceB = "";
                 }
 
                 Behavior on opacity {

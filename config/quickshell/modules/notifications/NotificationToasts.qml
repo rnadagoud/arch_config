@@ -11,6 +11,55 @@ import "../../components"
 Scope {
     id: toastScope
 
+    function resolveNotifImage(notif: var): string {
+        if (!notif)
+            return "";
+        const img = notif.image ? String(notif.image).trim() : "";
+        if (img.length > 0) {
+            if (img.startsWith("file://") || img.startsWith("image://") || img.startsWith("qrc:/")
+                || img.startsWith("http://") || img.startsWith("https://")) {
+                return img;
+            }
+            if (img.startsWith("/"))
+                return "file://" + img.replace(/%/g, "%25").replace(/#/g, "%23").replace(/\?/g, "%3F");
+            const resolvedImg = Quickshell.iconPath(img, true);
+            if (resolvedImg)
+                return resolvedImg;
+        }
+        const appIcon = notif.appIcon ? String(notif.appIcon).trim() : "";
+        if (appIcon.length > 0)
+            return Quickshell.iconPath(appIcon, true) || "";
+        return "";
+    }
+
+    function visibleActions(notif: var): var {
+        if (!notif || !notif.actions)
+            return [];
+        const out = [];
+        for (let i = 0; i < notif.actions.length; i++) {
+            const act = notif.actions[i];
+            if (!act)
+                continue;
+            const txt = act.text ? String(act.text).trim() : "";
+            if (txt.length > 0)
+                out.push(act);
+        }
+        return out;
+    }
+
+    function invokeDefaultAction(notif: var): bool {
+        if (!notif || !notif.actions)
+            return false;
+        for (let i = 0; i < notif.actions.length; i++) {
+            const act = notif.actions[i];
+            if (act && act.identifier === "default" && typeof act.invoke === "function") {
+                act.invoke();
+                return true;
+            }
+        }
+        return false;
+    }
+
     Variants {
         model: Quickshell.screens
 
@@ -20,6 +69,7 @@ Scope {
 
             screen: modelData
             color: "transparent"
+            visible: hasToasts
 
             WlrLayershell.layer: WlrLayer.Overlay
             WlrLayershell.namespace: "shell:osd"
@@ -27,13 +77,14 @@ Scope {
 
             readonly property var focusedMon: HyprlandService.focusedMonitor
             readonly property bool isTargetScreen: {
+                const _mons = HyprlandService.monitors.values;
                 if (focusedMon && modelData && focusedMon.name === modelData.name)
                     return true;
                 if (!focusedMon && Quickshell.screens.length > 0 && Quickshell.screens[0] === modelData)
                     return true;
                 return false;
             }
-            readonly property bool hasToasts: isTargetScreen && NotifService.activeToasts.length > 0
+            readonly property bool hasToasts: isTargetScreen && NotifService.activeToastCount > 0
             readonly property bool isDockedBar: Config.bar.style === "docked"
             readonly property int barBottomY: (isDockedBar ? 0 : Config.bar.marginTop) + Config.bar.height
             readonly property int sideMargin: isDockedBar ? 12 : Math.max(10, Config.bar.marginHorizontal)
@@ -76,19 +127,27 @@ Scope {
                 }
 
                 Repeater {
-                    model: toastWin.isTargetScreen ? NotifService.activeToasts : []
+                    model: toastWin.isTargetScreen ? NotifService.toastModel : null
 
                     Item {
                         id: toastSlot
-                        required property var modelData
+                        required property int notifId
+                        required property int timeoutMs
+                        required property string timeStr
 
-                        readonly property var notif: modelData.notif
-                        readonly property int timeoutMs: modelData.timeoutMs
-                        readonly property bool isCritical: notif && notif.urgency === NotificationUrgency.Critical
-                        readonly property bool isHovered: cardMouse.containsMouse
+                        readonly property var notif: NotifService.notifForId(notifId)
+                        readonly property bool isCritical: notif !== null && notif.urgency === NotificationUrgency.Critical
+                        readonly property bool isHovered: slotHover.hovered
+                        readonly property bool showBar: Config.notifications.showProgressBar && timeoutMs > 0
+                        readonly property var actionButtons: toastScope.visibleActions(notif)
 
                         width: toastColumn.width
                         height: cardBody.implicitHeight
+
+                        // HoverHandler on ancestor stays true across action & close buttons
+                        HoverHandler {
+                            id: slotHover
+                        }
 
                         // Expressive slide-in entrance on creation
                         property bool entered: false
@@ -113,28 +172,72 @@ Scope {
                             }
                         }
 
-                        // Pause-on-hover remaining progress bar & timeout
-                        property real remainingFrac: 1.0
+                        // Adaptive timeout: 40ms progress tick ONLY when progress bar is visible;
+                        // single zero-wake Timer when progress bar is hidden.
+                        property real remainingMs: timeoutMs
+                        readonly property real remainingFrac: timeoutMs > 0 ? Math.max(0, Math.min(1, remainingMs / timeoutMs)) : 1.0
+                        property double _expireStartedAt: 0
+
+                        onIsHoveredChanged: {
+                            if (timeoutMs <= 0 || showBar)
+                                return;
+                            if (isHovered) {
+                                if (singleExpireTimer.running) {
+                                    const elapsed = Date.now() - _expireStartedAt;
+                                    remainingMs = Math.max(50, remainingMs - elapsed);
+                                    singleExpireTimer.stop();
+                                }
+                            } else if (remainingMs > 0) {
+                                _expireStartedAt = Date.now();
+                                singleExpireTimer.interval = Math.max(50, Math.round(remainingMs));
+                                singleExpireTimer.restart();
+                            }
+                        }
+
+                        onShowBarChanged: {
+                            if (timeoutMs <= 0)
+                                return;
+                            if (!showBar && !isHovered && remainingMs > 0) {
+                                _expireStartedAt = Date.now();
+                                singleExpireTimer.interval = Math.max(50, Math.round(remainingMs));
+                                singleExpireTimer.restart();
+                            } else if (showBar && singleExpireTimer.running) {
+                                const elapsed = Date.now() - _expireStartedAt;
+                                remainingMs = Math.max(50, remainingMs - elapsed);
+                                singleExpireTimer.stop();
+                            }
+                        }
 
                         Timer {
                             id: tickTimer
                             interval: 40
                             repeat: true
-                            running: toastSlot.timeoutMs > 0 && !toastSlot.isHovered
+                            running: toastSlot.timeoutMs > 0 && toastSlot.showBar && !toastSlot.isHovered
                             onTriggered: {
-                                const step = 40.0 / Math.max(1, toastSlot.timeoutMs);
-                                toastSlot.remainingFrac = Math.max(0, toastSlot.remainingFrac - step);
-                                if (toastSlot.remainingFrac <= 0) {
+                                toastSlot.remainingMs = Math.max(0, toastSlot.remainingMs - 40);
+                                if (toastSlot.remainingMs <= 0) {
                                     running = false;
-                                    NotifService.hideToast(toastSlot.modelData.id);
+                                    NotifService.hideToast(toastSlot.notifId);
                                 }
                             }
+                        }
+
+                        Timer {
+                            id: singleExpireTimer
+                            interval: Math.max(50, toastSlot.timeoutMs)
+                            repeat: false
+                            running: toastSlot.timeoutMs > 0 && !toastSlot.showBar && !toastSlot.isHovered
+                            onRunningChanged: {
+                                if (running)
+                                    toastSlot._expireStartedAt = Date.now();
+                            }
+                            onTriggered: NotifService.hideToast(toastSlot.notifId)
                         }
 
                         GlassSurface {
                             id: cardBody
                             width: parent.width
-                            implicitHeight: innerCol.implicitHeight + Theme.spaceMd * 2 + (Config.notifications.showProgressBar && toastSlot.timeoutMs > 0 ? 4 : 0)
+                            implicitHeight: innerCol.implicitHeight + Theme.spaceMd * 2 + (toastSlot.showBar ? 4 : 0)
                             tier: "panel"
                             radius: Theme.radiusMd
                             clip: true
@@ -151,18 +254,20 @@ Scope {
                                 color: toastSlot.isCritical ? Theme.statusDanger : Theme.accent
                             }
 
-                            // Click toast to hide (kept in Control Center); right-click to dismiss permanently
+                            // Left-click invokes default action (if any) & hides toast; right-click dismisses permanently
                             MouseArea {
                                 id: cardMouse
                                 anchors.fill: parent
-                                hoverEnabled: true
                                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: function(mouse) {
-                                    if (mouse.button === Qt.RightButton)
+                                    if (mouse.button === Qt.RightButton) {
                                         NotifService.dismiss(toastSlot.notif);
-                                    else
-                                        NotifService.hideToast(toastSlot.modelData.id);
+                                    } else {
+                                        const invoked = toastScope.invokeDefaultAction(toastSlot.notif);
+                                        if (!invoked || !(toastSlot.notif && toastSlot.notif.resident))
+                                            NotifService.hideToast(toastSlot.notifId);
+                                    }
                                 }
                             }
 
@@ -195,20 +300,15 @@ Scope {
                                             : Theme.accentBorder
                                         clip: true
 
-                                        readonly property string imgSrc: {
-                                            if (!toastSlot.notif)
-                                                return "";
-                                            if (toastSlot.notif.image && toastSlot.notif.image.length > 0)
-                                                return toastSlot.notif.image;
-                                            if (toastSlot.notif.appIcon && toastSlot.notif.appIcon.length > 0)
-                                                return Quickshell.iconPath(toastSlot.notif.appIcon, true) || "";
-                                            return "";
-                                        }
+                                        readonly property string imgSrc: toastScope.resolveNotifImage(toastSlot.notif)
 
                                         Image {
+                                            id: avatarImg
                                             anchors.fill: parent
                                             anchors.margins: 4
                                             source: parent.imgSrc
+                                            asynchronous: true
+                                            sourceSize: Qt.size(76, 76)
                                             visible: parent.imgSrc.length > 0 && status === Image.Ready
                                             fillMode: Image.PreserveAspectFit
                                             smooth: true
@@ -216,7 +316,7 @@ Scope {
 
                                         Text {
                                             anchors.centerIn: parent
-                                            visible: parent.imgSrc.length === 0
+                                            visible: avatarImg.status !== Image.Ready || parent.imgSrc.length === 0
                                             text: toastSlot.isCritical ? "󰀦" : "󰂚"
                                             font.family: Theme.fontIcon
                                             font.pixelSize: 18
@@ -236,6 +336,7 @@ Scope {
 
                                             Text {
                                                 text: (toastSlot.notif && toastSlot.notif.appName) ? toastSlot.notif.appName : "Notification"
+                                                textFormat: Text.PlainText
                                                 font.family: Theme.fontMono
                                                 font.pixelSize: Theme.fontMicro
                                                 font.weight: Font.DemiBold
@@ -246,7 +347,7 @@ Scope {
                                             }
 
                                             Text {
-                                                text: toastSlot.modelData.timeStr
+                                                text: toastSlot.timeStr
                                                 font.family: Theme.fontMono
                                                 font.pixelSize: Theme.fontMicro
                                                 color: Theme.textMuted
@@ -271,6 +372,7 @@ Scope {
 
                                         Text {
                                             text: (toastSlot.notif && toastSlot.notif.summary) ? toastSlot.notif.summary : ""
+                                            textFormat: Text.PlainText
                                             font.family: Theme.fontSans
                                             font.pixelSize: Theme.fontBody
                                             font.weight: Font.DemiBold
@@ -283,6 +385,7 @@ Scope {
                                         Text {
                                             visible: text.length > 0
                                             text: (toastSlot.notif && toastSlot.notif.body) ? toastSlot.notif.body : ""
+                                            textFormat: Text.PlainText
                                             font.family: Theme.fontSans
                                             font.pixelSize: Theme.fontCaption
                                             color: Theme.textSecondary
@@ -295,14 +398,14 @@ Scope {
                                     }
                                 }
 
-                                // Optional Notification Action Buttons
+                                // Optional Notification Action Buttons (excludes blank default actions)
                                 Flow {
                                     Layout.fillWidth: true
                                     spacing: Theme.spaceXs + 2
-                                    visible: toastSlot.notif && toastSlot.notif.actions && toastSlot.notif.actions.length > 0
+                                    visible: toastSlot.actionButtons.length > 0
 
                                     Repeater {
-                                        model: (toastSlot.notif && toastSlot.notif.actions) ? toastSlot.notif.actions : []
+                                        model: toastSlot.actionButtons
 
                                         GlassButton {
                                             required property var modelData
@@ -311,7 +414,8 @@ Scope {
                                             onClicked: {
                                                 if (modelData && typeof modelData.invoke === "function")
                                                     modelData.invoke();
-                                                NotifService.hideToast(toastSlot.modelData.id);
+                                                if (!(toastSlot.notif && toastSlot.notif.resident))
+                                                    NotifService.hideToast(toastSlot.notifId);
                                             }
                                         }
                                     }
@@ -320,7 +424,7 @@ Scope {
 
                             // Slim bottom timeout progress bar (pauses cleanly on hover)
                             Rectangle {
-                                visible: Config.notifications.showProgressBar && toastSlot.timeoutMs > 0
+                                visible: toastSlot.showBar
                                 anchors.left: parent.left
                                 anchors.bottom: parent.bottom
                                 height: 2

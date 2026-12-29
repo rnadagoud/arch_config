@@ -59,8 +59,8 @@ Singleton {
         return nick || desc || nm || fallback;
     }
 
-    readonly property bool ready: sink !== null && sink.audio !== null
-    readonly property bool micReady: source !== null && source.audio !== null
+    readonly property bool ready: sink !== null && sink.ready && sink.audio !== null
+    readonly property bool micReady: source !== null && source.ready && source.audio !== null
 
     readonly property real volume: ready ? sink.audio.volume : 0.0
     readonly property int volumePercent: Math.round(volume * 100)

@@ -5,12 +5,35 @@ import "../theme"
 GlassSurface {
     id: root
 
-    property alias text: input.text
+    property string text: ""
+    readonly property alias currentText: input.text
     property string placeholder: ""
     property bool monospace: false
+    property bool passwordMode: false
 
     signal edited(string value)
     signal submitted(string value)
+    signal editingFinished(string value)
+    signal cleared()
+    signal escapePressed()
+
+    function setText(v: string): void {
+        if (input.text !== v)
+            input.text = v;
+    }
+
+    function clear(): void {
+        input.text = "";
+    }
+
+    function focusInput(): void {
+        input.forceActiveFocus();
+    }
+
+    onTextChanged: {
+        if (input.text !== text)
+            input.text = text;
+    }
 
     tier: "elevated"
     radius: Theme.radiusSm
@@ -33,6 +56,7 @@ GlassSurface {
                 anchors.right: parent.right
                 visible: input.text.length === 0
                 text: root.placeholder
+                textFormat: Text.PlainText
                 font.family: root.monospace ? Theme.fontMono : Theme.fontSans
                 font.pixelSize: Theme.fontBody
                 color: Theme.textMuted
@@ -45,6 +69,9 @@ GlassSurface {
                 anchors.left: parent.left
                 anchors.right: parent.right
                 clip: true
+                text: root.text
+                echoMode: root.passwordMode ? TextInput.Password : TextInput.Normal
+                passwordCharacter: "•"
                 font.family: root.monospace ? Theme.fontMono : Theme.fontSans
                 font.pixelSize: Theme.fontBody
                 color: Theme.textPrimary
@@ -52,6 +79,11 @@ GlassSurface {
                 selectedTextColor: Theme.textOnAccent
                 onTextEdited: root.edited(text)
                 onAccepted: root.submitted(text)
+                onEditingFinished: root.editingFinished(text)
+                Keys.onEscapePressed: function(event) {
+                    root.escapePressed();
+                    event.accepted = false;
+                }
             }
         }
 
@@ -62,6 +94,7 @@ GlassSurface {
             onClicked: {
                 input.text = "";
                 root.edited("");
+                root.cleared();
             }
         }
     }

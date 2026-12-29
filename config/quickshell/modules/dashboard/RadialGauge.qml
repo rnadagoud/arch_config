@@ -12,6 +12,11 @@ Item {
 
     property real animatedValue: Math.max(0, Math.min(100, value))
 
+    function schedulePaint(): void {
+        if (visible && arcCanvas.width > 12 && arcCanvas.height > 12)
+            arcCanvas.requestPaint();
+    }
+
     Behavior on animatedValue {
         NumberAnimation {
             duration: Animations.expressive
@@ -20,8 +25,16 @@ Item {
         }
     }
 
-    onAnimatedValueChanged: arcCanvas.requestPaint()
-    onRingColorChanged: arcCanvas.requestPaint()
+    onVisibleChanged: schedulePaint()
+    onAnimatedValueChanged: schedulePaint()
+    onRingColorChanged: schedulePaint()
+    onRingSizeChanged: schedulePaint()
+
+    Connections {
+        target: Theme
+        function onTextPrimaryChanged(): void { root.schedulePaint(); }
+        function onIsDarkChanged(): void { root.schedulePaint(); }
+    }
 
     implicitWidth: ringSize
     implicitHeight: ringSize + 22
@@ -38,6 +51,9 @@ Item {
             anchors.fill: parent
             antialiasing: true
 
+            onWidthChanged: root.schedulePaint()
+            onHeightChanged: root.schedulePaint()
+
             onPaint: {
                 const ctx = getContext("2d");
                 ctx.clearRect(0, 0, width, height);
@@ -46,6 +62,9 @@ Item {
                 const cy = height / 2;
                 const strokeW = 6;
                 const radius = Math.min(cx, cy) - strokeW;
+                if (radius <= 2)
+                    return;
+
                 const startA = Math.PI * 0.75;
                 const sweepFull = Math.PI * 1.5;
 
