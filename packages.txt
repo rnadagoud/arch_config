@@ -66,3 +66,28 @@ fastfetch
 git-delta
 yazi
 btop
+
+# Media, Streaming & Audio Processing
+vlc
+spotify-launcher
+obs-studio
+easyeffects
+
+# Dev, Containers & Virtualization
+code
+docker
+docker-compose
+virt-manager
+qemu-full
+
+# Productivity, Reading, Gaming & Networking
+libreoffice-still
+obsidian
+anki
+foliate
+steam
+qbittorrent
+tailscale
+
+# Sandboxed Apps (Flathub via flatpaks.txt)
+flatpak

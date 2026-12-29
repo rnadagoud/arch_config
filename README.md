@@ -27,6 +27,7 @@ cd ~/quiet-glass-dots
 
 ### Useful Flags & Maintenance Scripts
 - `./setup.sh --no-packages` — deploy configs/themes without running `pacman`
+- `./setup.sh --no-flatpak` — skip installing Flathub apps from `flatpaks.txt`
 - `./setup.sh --no-sddm` — skip SDDM theme installation
 - `./scripts/install-sddm.sh` — install/update SDDM theme with your latest wallpaper & matugen palette
 - `./scripts/setup-firefox.sh` — wire Quiet Glass CSS into any new Firefox profile

@@ -1,0 +1,8 @@
+# Quiet Glass Desktop — Flathub Flatpak Manifest (Zero-AUR Sandboxed Apps)
+io.ente.auth
+com.sejda.Sejda
+net.xmind.XMind
+com.protonvpn.www
+me.proton.Mail
+me.proton.Pass
+me.proton.Meet
