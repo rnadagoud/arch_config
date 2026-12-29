@@ -68,7 +68,8 @@ local menu        = "hyprlauncher"
 
 -- Autostart Quickshell + full desktop plumbing (zero-AUR)
 hl.on("hyprland.start", function()
-    hl.exec_cmd("dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP QT_QPA_PLATFORMTHEME")
+    hl.exec_cmd("dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP QT_QPA_PLATFORMTHEME XCURSOR_THEME XCURSOR_SIZE")
+    hl.exec_cmd("hyprctl setcursor Bibata-Modern-Classic 24")
     hl.exec_cmd("systemctl --user start hyprpolkitagent.service 2>/dev/null || ([ -x /usr/lib/hyprpolkitagent/hyprpolkitagent ] && /usr/lib/hyprpolkitagent/hyprpolkitagent &)")
     hl.exec_cmd("command -v wl-paste >/dev/null && command -v cliphist >/dev/null && (wl-paste --type text --watch cliphist store & wl-paste --type image --watch cliphist store &)")
     hl.exec_cmd("command -v hypridle >/dev/null && (pidof hypridle >/dev/null || hypridle &)")
@@ -82,7 +83,9 @@ end)
 
 -- See https://wiki.hypr.land/configuring/core/environment-variables/
 
+hl.env("XCURSOR_THEME", "Bibata-Modern-Classic")
 hl.env("XCURSOR_SIZE", "24")
+hl.env("HYPRCURSOR_THEME", "Bibata-Modern-Classic")
 hl.env("HYPRCURSOR_SIZE", "24")
 hl.env("QT_QPA_PLATFORMTHEME", "qt6ct")
 hl.env("QT_AUTO_SCREEN_SCALE_FACTOR", "1")

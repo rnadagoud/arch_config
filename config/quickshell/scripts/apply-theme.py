@@ -318,6 +318,9 @@ def sync_gtk(pal: dict, mode: str) -> None:
     gtk_theme = "adw-gtk3-dark" if mode == "dark" else "adw-gtk3"
     settings_ini = f"""[Settings]
 gtk-theme-name={gtk_theme}
+gtk-icon-theme-name=QuietGlass
+gtk-cursor-theme-name=Bibata-Modern-Classic
+gtk-cursor-theme-size=24
 gtk-application-prefer-dark-theme={prefer_dark}
 gtk-font-name=Inter 10
 """
@@ -327,31 +330,33 @@ gtk-font-name=Inter 10
             write_atomic(ini_path, settings_ini)
         else:
             lines = ini_path.read_text(encoding="utf-8").splitlines()
-            found_dark = False
-            found_theme = False
+            updates = {
+                "gtk-application-prefer-dark-theme": prefer_dark,
+                "gtk-theme-name": gtk_theme,
+                "gtk-icon-theme-name": "QuietGlass",
+                "gtk-cursor-theme-name": "Bibata-Modern-Classic",
+                "gtk-cursor-theme-size": "24",
+            }
+            seen = set()
             for idx, ln in enumerate(lines):
-                if ln.strip().startswith("gtk-application-prefer-dark-theme"):
-                    lines[idx] = f"gtk-application-prefer-dark-theme={prefer_dark}"
-                    found_dark = True
-                elif ln.strip().startswith("gtk-theme-name"):
-                    lines[idx] = f"gtk-theme-name={gtk_theme}"
-                    found_theme = True
-            if not found_dark:
-                lines.append(f"gtk-application-prefer-dark-theme={prefer_dark}")
-            if not found_theme:
-                lines.append(f"gtk-theme-name={gtk_theme}")
+                stripped = ln.strip()
+                for key, val in updates.items():
+                    if stripped.startswith(key + "="):
+                        lines[idx] = f"{key}={val}"
+                        seen.add(key)
+                        break
+            for key, val in updates.items():
+                if key not in seen:
+                    lines.append(f"{key}={val}")
             write_atomic(ini_path, "\n".join(lines) + "\n")
 
     if shutil.which("gsettings"):
         scheme_val = "prefer-dark" if mode == "dark" else "prefer-light"
-        subprocess.run(
-            ["gsettings", "set", "org.gnome.desktop.interface", "color-scheme", scheme_val],
-            capture_output=True,
-        )
-        subprocess.run(
-            ["gsettings", "set", "org.gnome.desktop.interface", "gtk-theme", gtk_theme],
-            capture_output=True,
-        )
+        subprocess.run(["gsettings", "set", "org.gnome.desktop.interface", "color-scheme", scheme_val], capture_output=True)
+        subprocess.run(["gsettings", "set", "org.gnome.desktop.interface", "gtk-theme", gtk_theme], capture_output=True)
+        subprocess.run(["gsettings", "set", "org.gnome.desktop.interface", "icon-theme", "QuietGlass"], capture_output=True)
+        subprocess.run(["gsettings", "set", "org.gnome.desktop.interface", "cursor-theme", "Bibata-Modern-Classic"], capture_output=True)
+        subprocess.run(["gsettings", "set", "org.gnome.desktop.interface", "cursor-size", "24"], capture_output=True)
 
 
 def sync_qt_kde(pal: dict) -> None:
@@ -439,12 +444,42 @@ QLineEdit:focus, QComboBox:focus {{
     background-color: {pal['surface_dim']};
 }}
 
-QAbstractItemView, QTreeView, QListView, QTableView {{
+QAbstractItemView, QTreeView, QListView, QTableView,
+QGraphicsView, QScrollArea, KItemListContainer, DolphinViewContainer, DolphinView {{
     background-color: {pal['surface_dim']};
     alternate-background-color: {pal['surface']};
     color: {pal['on_surface']};
     border: none;
     outline: none;
+}}
+
+QGraphicsView::viewport, QAbstractScrollArea::viewport {{
+    background-color: {pal['surface_dim']};
+    color: {pal['on_surface']};
+}}
+
+QWidget#dolphinViewContainer, QWidget#viewContainer {{
+    background-color: {pal['surface_dim']};
+}}
+
+QTabWidget::pane {{
+    background-color: {pal['surface_dim']};
+    border: none;
+}}
+
+QTabBar::tab {{
+    background-color: {pal['surface_container']};
+    color: {pal['on_surface_variant']};
+    border: 1px solid {pal['outline_variant']};
+    border-radius: 8px;
+    padding: 5px 12px;
+    margin: 2px;
+}}
+
+QTabBar::tab:selected {{
+    background-color: {pal['surface_container_high']};
+    color: {pal['on_surface']};
+    border-color: {pal['primary']};
 }}
 
 QDockWidget {{
@@ -553,7 +588,7 @@ smallestReadableFont=Inter,8,-1,5,50,0,0,0,0,0
 toolBarFont=Inter,10,-1,5,50,0,0,0,0,0
 
 [Icons]
-Theme=breeze-dark
+Theme=QuietGlass
 
 [Colors:Window]
 BackgroundNormal={rgb_tuple(pal['surface'])}
@@ -613,6 +648,104 @@ inactiveForeground={rgb_tuple(pal['on_surface_variant'])}
 """
     write_atomic(HOME / ".local" / "share" / "color-schemes" / "QuietGlass.colors", kde_colors)
     write_atomic(CONFIG_DIR / "kdeglobals", kde_colors)
+
+
+def sync_folder_icons(pal: dict, mode: str) -> None:
+    """Generates a sleek, macOS/COSMIC-inspired rounded Quiet Glass SVG folder
+    icon theme dynamically tinted by the active wallpaper palette, inheriting
+    breeze-dark/breeze for all toolbar and app icons."""
+    is_dark = (mode == "dark")
+    accent = pal["primary"]
+    back_fill = mix_hex(accent, "#0b0d13" if is_dark else "#1e293b", 0.36 if is_dark else 0.25)
+    front_top = mix_hex(accent, "#ffffff" if is_dark else "#ffffff", 0.10 if is_dark else 0.04)
+    front_bot = mix_hex(accent, "#0b0d13", 0.16 if is_dark else 0.12)
+    glyph_col = mix_hex(pal["on_primary"], accent, 0.22)
+    highlight = "rgba(255,255,255,0.28)"
+
+    def make_folder_svg(glyph_path: str = "") -> str:
+        glyph_block = f'<g fill="none" stroke="{glyph_col}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" opacity="0.82">{glyph_path}</g>' if glyph_path else ""
+        return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="fg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="{front_top}"/>
+      <stop offset="100%" stop-color="{front_bot}"/>
+    </linearGradient>
+  </defs>
+  <!-- Back tab -->
+  <path d="M8 14C8 10.686 10.686 8 14 8H24.6C26.4 8 28.1 8.8 29.2 10.2L32.4 14H50C53.314 14 56 16.686 56 20V48C56 51.314 53.314 54 50 54H14C10.686 54 8 51.314 8 48V14Z" fill="{back_fill}"/>
+  <!-- Front frosted plate -->
+  <rect x="6" y="19" width="52" height="36" rx="7" fill="url(#fg)"/>
+  <!-- Subtle top hairline specular edge -->
+  <path d="M13 20H51" stroke="{highlight}" stroke-width="1.2" stroke-linecap="round"/>
+  {glyph_block}
+</svg>
+"""
+
+    glyphs = {
+        "folder": "",
+        "inode-directory": "",
+        "folder-open": "",
+        "folder-home": '<path d="M24 38L32 31L40 38"/><path d="M26 36.5V44H38V36.5"/>',
+        "user-home": '<path d="M24 38L32 31L40 38"/><path d="M26 36.5V44H38V36.5"/>',
+        "folder-download": '<path d="M32 30V42"/><path d="M26.5 37L32 42.5L37.5 37"/><path d="M25 45H39"/>',
+        "folder-downloads": '<path d="M32 30V42"/><path d="M26.5 37L32 42.5L37.5 37"/><path d="M25 45H39"/>',
+        "folder-pictures": '<rect x="23" y="31" width="18" height="13" rx="2"/><circle cx="28" cy="35.5" r="1.4"/><path d="M24.5 43L30 37.5L34 41L36.5 38.5L40 43"/>',
+        "folder-images": '<rect x="23" y="31" width="18" height="13" rx="2"/><circle cx="28" cy="35.5" r="1.4"/><path d="M24.5 43L30 37.5L34 41L36.5 38.5L40 43"/>',
+        "folder-documents": '<path d="M26 30H35L39 34V45H26Z"/><path d="M29 37H36"/><path d="M29 41H34"/>',
+        "folder-music": '<path d="M29 42V32L39 30V40"/><circle cx="26.5" cy="42.5" r="2.2"/><circle cx="36.5" cy="40.5" r="2.2"/>',
+        "folder-videos": '<rect x="23" y="31" width="18" height="13" rx="2"/><path d="M30 35L35.5 37.5L30 40Z"/>',
+        "folder-desktop": '<rect x="23" y="31" width="18" height="11" rx="1.8"/><path d="M28 45H36"/><path d="M32 42V45"/>',
+        "folder-development": '<path d="M28 34L24 37.5L28 41"/><path d="M36 34L40 37.5L36 41"/><path d="M33.5 32.5L30.5 42.5"/>',
+        "folder-templates": '<rect x="25" y="31" width="14" height="14" rx="2"/><path d="M28 35H36"/><path d="M28 39H36"/>',
+        "folder-publicshare": '<circle cx="32" cy="34.5" r="2.6"/><path d="M26 44C26 40.8 28.7 39 32 39C35.3 39 38 40.8 38 44"/>',
+    }
+
+    theme_root = HOME / ".local" / "share" / "icons" / "QuietGlass"
+    inherits = "breeze-dark,Adwaita,hicolor" if is_dark else "breeze,Adwaita,hicolor"
+    index_ini = f"""[Icon Theme]
+Name=QuietGlass
+Comment=Dynamic Quiet Glass folder icons inheriting {inherits}
+Inherits={inherits}
+Directories=places/scalable,places/64,places/48,places/32
+
+[places/scalable]
+Size=64
+MinSize=16
+MaxSize=256
+Context=Places
+Type=Scalable
+
+[places/64]
+Size=64
+Context=Places
+Type=Scalable
+
+[places/48]
+Size=48
+Context=Places
+Type=Scalable
+
+[places/32]
+Size=32
+Context=Places
+Type=Scalable
+"""
+    write_atomic(theme_root / "index.theme", index_ini)
+
+    for sub in ("places/scalable", "places/64", "places/48", "places/32"):
+        d = theme_root / sub
+        d.mkdir(parents=True, exist_ok=True)
+        for name, glyph in glyphs.items():
+            write_atomic(d / f"{name}.svg", make_folder_svg(glyph))
+
+    # Clear KDE icon cache so Dolphin picks up fresh dynamic folder colors on reopen
+    for cache_file in (HOME / ".cache").glob("icon-cache.kcache*"):
+        try:
+            cache_file.unlink()
+        except OSError:
+            pass
+    if shutil.which("gtk-update-icon-cache"):
+        subprocess.run(["gtk-update-icon-cache", "-f", "-t", str(theme_root)], capture_output=True)
 
 
 def sync_firefox(pal: dict, mode: str) -> None:
@@ -803,6 +936,7 @@ def main() -> int:
         sync_hyprlock(img, active, args.mode)
         sync_gtk(active, args.mode)
         sync_qt_kde(active)
+        sync_folder_icons(active, args.mode)
         sync_firefox(active, args.mode)
         sync_kitty(active, args.mode, args.tint)
 

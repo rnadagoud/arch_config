@@ -85,10 +85,12 @@ sed "s|@HOME@|$HOME|g" "$REPO_ROOT/config/qt6ct/qt6ct.conf.template" > "$HOME/.c
 
 chmod +x "$HOME/.config/quickshell/scripts/apply-theme.py" \
          "$REPO_ROOT/scripts/setup-firefox.sh" \
+         "$REPO_ROOT/scripts/install-cursors.sh" \
          "$REPO_ROOT/scripts/install-sddm.sh" \
          "$REPO_ROOT/scripts/sync-from-live.sh"
 
-echo "==> [3/7] Installing starter wallpapers to ~/Pictures/Wallpapers..."
+echo "==> [3/7] Installing Bibata Modern Classic cursor & starter wallpapers..."
+"$REPO_ROOT/scripts/install-cursors.sh"
 mkdir -p "$HOME/Pictures/Wallpapers"
 if [[ -d "$REPO_ROOT/assets/wallpapers" ]]; then
     cp -n "$REPO_ROOT/assets/wallpapers/"* "$HOME/Pictures/Wallpapers/" 2>/dev/null || true

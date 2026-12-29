@@ -86,11 +86,20 @@ PY
 sudo cp -f "$TMP_CONF" "$THEME_DST/theme.conf"
 rm -f "$TMP_CONF"
 
+# Copy Bibata Modern Classic cursor system-wide so SDDM uses it too
+if [[ -d "$HOME/.local/share/icons/Bibata-Modern-Classic" ]]; then
+    sudo mkdir -p /usr/share/icons
+    sudo rm -rf /usr/share/icons/Bibata-Modern-Classic
+    sudo cp -a "$HOME/.local/share/icons/Bibata-Modern-Classic" /usr/share/icons/
+    sudo chmod -R a+rX /usr/share/icons/Bibata-Modern-Classic
+fi
+
 # Activate Quiet Glass theme in /etc/sddm.conf.d/quiet-glass.conf
 sudo tee /etc/sddm.conf.d/quiet-glass.conf >/dev/null <<'EOF'
 [Theme]
 Current=quiet-glass
-CursorTheme=default
+CursorTheme=Bibata-Modern-Classic
+CursorSize=24
 EOF
 
 sudo chmod -R a+rX "$THEME_DST"
