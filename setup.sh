@@ -77,6 +77,9 @@ for f in hyprland.lua layers.lua keybinds.lua hyprlock.conf hypridle.conf; do
 done
 
 deploy_path "$REPO_ROOT/config/kitty/kitty.conf" "$HOME/.config/kitty/kitty.conf"
+deploy_path "$REPO_ROOT/config/fish" "$HOME/.config/fish"
+deploy_path "$REPO_ROOT/config/starship.toml" "$HOME/.config/starship.toml"
+deploy_path "$REPO_ROOT/config/fastfetch" "$HOME/.config/fastfetch"
 deploy_path "$REPO_ROOT/config/systemd/user/quickshell.service" "$HOME/.config/systemd/user/quickshell.service"
 
 # Render portable qt6ct.conf with current user's $HOME
@@ -103,9 +106,12 @@ systemctl --user mask dunst.service 2>/dev/null || true
 systemctl --user enable hyprpolkitagent.service 2>/dev/null || true
 systemctl --user enable quickshell.service 2>/dev/null || true
 
-echo "==> [5/7] Wiring Firefox Quiet Glass CSS & default file manager (Nautilus)..."
+echo "==> [5/7] Wiring Firefox Quiet Glass CSS, default file manager (Nautilus) & Fish shell..."
 if command -v xdg-mime >/dev/null 2>&1; then
     xdg-mime default org.gnome.Nautilus.desktop inode/directory 2>/dev/null || true
+fi
+if command -v fish >/dev/null 2>&1 && [[ "${SHELL:-}" != "$(command -v fish)" ]]; then
+    echo "    Tip: set Fish as your login shell with: chsh -s $(command -v fish)"
 fi
 if [[ "$INSTALL_FIREFOX" -eq 1 ]]; then
     "$REPO_ROOT/scripts/setup-firefox.sh"

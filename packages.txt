@@ -50,8 +50,19 @@ ttf-jetbrains-mono-nerd
 noto-fonts
 noto-fonts-emoji
 
-# Core Apps
+# Core Apps & Modern CLI Shell Stack (Fish + Starship + Rust Utilities)
 kitty
 nautilus
 firefox
+fish
+starship
+eza
+bat
+fd
+ripgrep
+fzf
+zoxide
+fastfetch
+git-delta
+yazi
 btop

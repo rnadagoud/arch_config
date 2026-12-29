@@ -1,0 +1,126 @@
+# Quiet Glass — Minimal Expressive Starship Prompt
+# The [palettes.quiet_glass] block at the bottom is kept live-synced by apply-theme.py
+
+"$schema" = 'https://starship.rs/config-schema.json'
+
+add_newline = true
+palette = "quiet_glass"
+
+format = """
+$os\
+$directory\
+$git_branch\
+$git_status\
+$python\
+$rust\
+$nodejs\
+$golang\
+$lua\
+$c\
+$nix_shell\
+$cmd_duration\
+$fill\
+$time\
+$line_break\
+$character"""
+
+[fill]
+symbol = " "
+
+[os]
+disabled = false
+style = "bold primary"
+format = "[$symbol ]($style)"
+
+[os.symbols]
+Arch = "󰣇"
+Linux = "󰌽"
+
+[directory]
+style = "bold primary"
+read_only = " 󰌾"
+read_only_style = "error"
+truncation_length = 3
+truncation_symbol = "…/"
+truncate_to_repo = true
+format = "[$path]($style)[$read_only]($read_only_style) "
+
+[git_branch]
+symbol = "󰘬 "
+style = "bold tertiary"
+format = "[$symbol$branch(:$remote_branch)]($style) "
+
+[git_status]
+style = "secondary"
+format = '([\[$all_status$ahead_behind\]]($style) )'
+conflicted = "!"
+ahead = "⇡${count}"
+behind = "⇣${count}"
+diverged = "⇕⇡${ahead_count}⇣${behind_count}"
+untracked = "?${count}"
+stashed = "*${count}"
+modified = "~${count}"
+staged = "+${count}"
+deleted = "✘${count}"
+
+[cmd_duration]
+min_time = 2000
+style = "muted"
+format = "[󰔟 $duration]($style) "
+
+[time]
+disabled = false
+time_format = "%H:%M"
+style = "muted"
+format = "[$time]($style)"
+
+[character]
+success_symbol = "[❯](bold primary)"
+error_symbol = "[❯](bold error)"
+vimcmd_symbol = "[❮](bold secondary)"
+
+[python]
+symbol = "󰌠 "
+style = "secondary"
+format = '[$symbol$pyenv_prefix($version )(\($virtualenv\) )]($style)'
+
+[rust]
+symbol = "󱘗 "
+style = "secondary"
+format = "[$symbol($version )]($style)"
+
+[nodejs]
+symbol = "󰎙 "
+style = "secondary"
+format = "[$symbol($version )]($style)"
+
+[golang]
+symbol = "󰟓 "
+style = "secondary"
+format = "[$symbol($version )]($style)"
+
+[lua]
+symbol = "󰢱 "
+style = "secondary"
+format = "[$symbol($version )]($style)"
+
+[c]
+symbol = "󰙱 "
+style = "secondary"
+format = "[$symbol($version )]($style)"
+
+[nix_shell]
+symbol = "󱄅 "
+style = "secondary"
+format = '[$symbol$state( \($name\))]($style) '
+
+# --- QUIET GLASS DYNAMIC PALETTE (AUTO-UPDATED BY apply-theme.py) ---
+[palettes.quiet_glass]
+primary = "#fbba73"
+secondary = "#e0c1a3"
+tertiary = "#becc9b"
+text = "#e8eef7"
+muted = "#5e6a80"
+error = "#ffb4ab"
+success = "#4ade80"
+warning = "#fbbf24"

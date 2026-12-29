@@ -31,6 +31,20 @@ if [[ -f "$HOME/.config/kitty/kitty.conf" && ! -L "$HOME/.config/kitty/kitty.con
     cp -f "$HOME/.config/kitty/kitty.conf" "$REPO_ROOT/config/kitty/kitty.conf"
 fi
 
+if [[ -d "$HOME/.config/fish" && ! -L "$HOME/.config/fish" ]]; then
+    rm -rf "$REPO_ROOT/config/fish"
+    cp -a "$HOME/.config/fish" "$REPO_ROOT/config/fish"
+fi
+
+if [[ -f "$HOME/.config/starship.toml" && ! -L "$HOME/.config/starship.toml" ]]; then
+    cp -f "$HOME/.config/starship.toml" "$REPO_ROOT/config/starship.toml"
+fi
+
+if [[ -d "$HOME/.config/fastfetch" && ! -L "$HOME/.config/fastfetch" ]]; then
+    rm -rf "$REPO_ROOT/config/fastfetch"
+    cp -a "$HOME/.config/fastfetch" "$REPO_ROOT/config/fastfetch"
+fi
+
 if [[ -f "$HOME/.config/systemd/user/quickshell.service" && ! -L "$HOME/.config/systemd/user/quickshell.service" ]]; then
     cp -f "$HOME/.config/systemd/user/quickshell.service" "$REPO_ROOT/config/systemd/user/quickshell.service"
 fi
