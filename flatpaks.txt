@@ -6,3 +6,4 @@ com.protonvpn.www
 me.proton.Mail
 me.proton.Pass
 me.proton.Meet
+com.google.AndroidStudio
