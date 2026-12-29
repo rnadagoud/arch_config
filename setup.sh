@@ -103,7 +103,10 @@ systemctl --user mask dunst.service 2>/dev/null || true
 systemctl --user enable hyprpolkitagent.service 2>/dev/null || true
 systemctl --user enable quickshell.service 2>/dev/null || true
 
-echo "==> [5/7] Wiring Firefox Quiet Glass CSS..."
+echo "==> [5/7] Wiring Firefox Quiet Glass CSS & default file manager (Nautilus)..."
+if command -v xdg-mime >/dev/null 2>&1; then
+    xdg-mime default org.gnome.Nautilus.desktop inode/directory 2>/dev/null || true
+fi
 if [[ "$INSTALL_FIREFOX" -eq 1 ]]; then
     "$REPO_ROOT/scripts/setup-firefox.sh"
 fi

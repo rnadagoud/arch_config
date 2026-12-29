@@ -52,6 +52,6 @@ noto-fonts-emoji
 
 # Core Apps
 kitty
-dolphin
+nautilus
 firefox
 btop

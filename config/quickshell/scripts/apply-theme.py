@@ -310,6 +310,19 @@ def sync_gtk(pal: dict, mode: str) -> None:
 @define-color sidebar_bg_color {pal['surface_container']};
 @define-color sidebar_fg_color {pal['on_surface']};
 @define-color sidebar_backdrop_color {pal['surface']};
+@define-color sidebar_border_color {pal['outline_variant']};
+
+/* Subtle Quiet Glass polish for GTK4 / libadwaita apps (Nautilus, etc.) */
+window.background {{
+    background-color: @window_bg_color;
+    color: @window_fg_color;
+}}
+
+.navigation-sidebar row:selected {{
+    background-color: alpha(@accent_bg_color, 0.22);
+    color: @accent_color;
+    border-radius: 10px;
+}}
 """
     for ver in ("gtk-3.0", "gtk-4.0"):
         write_atomic(CONFIG_DIR / ver / "gtk.css", gtk_css)

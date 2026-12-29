@@ -15,7 +15,7 @@ A frosted-minimal, 100% live-customizable, **Zero-AUR** Arch Linux + Hyprland 0.
   - Fullscreen blurred **Power & Session Menu** (`Ctrl + Alt + Delete`)
   - Native Quickshell **Wallpaper Engine + Wallpaper & Matugen Studio** (`Ctrl + Super + T`)
   - Matching **Hyprlock**, **Hypridle**, and **Qt6 SDDM** login theme (`themes/sddm/quiet-glass`)
-- **System-Wide Dynamic Color Sync (`apply-theme.py`):** Syncs Quickshell, Hyprland 0.57 borders, Hyprlock, GTK3/4 (libadwaita), Qt6/Dolphin (`qt6ct` + `kdeglobals`), Firefox (`userChrome.css` + `userContent.css`), Kitty terminal (live `SIGUSR1` reload), and SDDM (`scripts/install-sddm.sh`).
+- **System-Wide Dynamic Color Sync (`apply-theme.py`):** Syncs Quickshell, Hyprland 0.57 borders, Hyprlock, GTK3/4 & Nautilus (libadwaita), Qt6 (`qt6ct` + `kdeglobals`), custom dynamic SVG folder icons (`QuietGlass`), Firefox (`userChrome.css` + `userContent.css`), Kitty terminal (live `SIGUSR1` reload), Bibata Modern Classic cursor, and SDDM (`scripts/install-sddm.sh`).
 
 ## Fresh Arch Install (1 Command)
 ```bash
