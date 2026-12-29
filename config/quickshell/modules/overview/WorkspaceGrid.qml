@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Effects
 import Quickshell
 import Quickshell.Wayland
 import "../../config"
@@ -154,40 +155,60 @@ GlassSurface {
                                 }
                             }
 
-                            Rectangle {
+                            Item {
                                 id: thumbFrame
                                 anchors.fill: parent
-                                radius: Math.max(4, Theme.radiusSm - 2)
-                                color: Theme.surfaceSolid
-                                border.width: winMouse.containsMouse ? 2 : 1
-                                border.color: winMouse.containsMouse ? Theme.accent : Theme.borderStrong
-                                clip: true
+                                readonly property int cornerRadius: Math.max(6, Theme.radiusSm)
 
-                                Behavior on border.color { ColorAnimation { duration: Animations.instant } }
-
-                                // Real live Wayland window capture via ScreencopyView!
-                                ScreencopyView {
-                                    id: liveCapture
+                                // Rounded corner mask so ScreencopyView is cleanly clipped inside the border
+                                Rectangle {
+                                    id: thumbMask
                                     anchors.fill: parent
-                                    captureSource: (root.liveActive && winThumb.modelData.waylandToplevel)
-                                        ? winThumb.modelData.waylandToplevel
-                                        : null
-                                    live: root.liveActive && Config.overview.livePreview
-                                    paintCursor: false
+                                    radius: thumbFrame.cornerRadius
+                                    visible: false
+                                    layer.enabled: true
                                 }
 
-                                // Subtle dark scrim so centered app icon pops cleanly (end-4 look)
-                                Rectangle {
+                                Item {
                                     anchors.fill: parent
-                                    color: Theme.isDark ? Qt.rgba(0, 0, 0, winMouse.containsMouse ? 0.14 : 0.24)
-                                                        : Qt.rgba(0, 0, 0, winMouse.containsMouse ? 0.08 : 0.14)
-                                    Behavior on color { ColorAnimation { duration: Animations.instant } }
+                                    layer.enabled: true
+                                    layer.effect: MultiEffect {
+                                        maskEnabled: true
+                                        maskSource: thumbMask
+                                        maskThresholdMin: 0.5
+                                        maskSpreadAtMin: 1.0
+                                    }
+
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        color: Theme.surfaceSolid
+                                    }
+
+                                    // Real live Wayland window capture clipped strictly to rounded mask
+                                    ScreencopyView {
+                                        id: liveCapture
+                                        anchors.fill: parent
+                                        captureSource: (root.liveActive && winThumb.modelData.waylandToplevel)
+                                            ? winThumb.modelData.waylandToplevel
+                                            : null
+                                        live: root.liveActive && Config.overview.livePreview
+                                        paintCursor: false
+                                    }
+
+                                    // Subtle dark scrim so centered app icon pops cleanly (end-4 look)
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        color: Theme.isDark ? Qt.rgba(0, 0, 0, winMouse.containsMouse ? 0.14 : 0.24)
+                                                            : Qt.rgba(0, 0, 0, winMouse.containsMouse ? 0.08 : 0.14)
+                                        Behavior on color { ColorAnimation { duration: Animations.instant } }
+                                    }
                                 }
 
                                 // Centered App Icon overlay
                                 Item {
                                     visible: Config.overview.showAppIcons
                                     anchors.centerIn: parent
+                                    z: 2
                                     readonly property int iconSz: Math.max(18, Math.min(44, Math.round(Math.min(winThumb.width, winThumb.height) * 0.42)))
                                     width: iconSz
                                     height: iconSz
@@ -217,6 +238,17 @@ GlassSurface {
                                             color: Theme.accent
                                         }
                                     }
+                                }
+
+                                // Crisp rounded border painted cleanly ON TOP of the masked preview
+                                Rectangle {
+                                    anchors.fill: parent
+                                    z: 5
+                                    radius: thumbFrame.cornerRadius
+                                    color: "transparent"
+                                    border.width: winMouse.containsMouse ? 2 : 1
+                                    border.color: winMouse.containsMouse ? Theme.accent : Theme.borderStrong
+                                    Behavior on border.color { ColorAnimation { duration: Animations.instant } }
                                 }
                             }
 

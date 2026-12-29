@@ -122,7 +122,7 @@ hl.bind("CTRL + SHIFT + ALT + " .. mod .. " + Delete", hl.dsp.exec_cmd("systemct
 hl.bind(mod .. " + Return", hl.dsp.exec_cmd("kitty"))
 hl.bind(mod .. " + T",      hl.dsp.exec_cmd("kitty"))
 hl.bind("CTRL + ALT + T",   hl.dsp.exec_cmd("kitty"))
-hl.bind(mod .. " + E",      hl.dsp.exec_cmd("dolphin"))
+hl.bind(mod .. " + E",      hl.dsp.exec_cmd("env QT_QPA_PLATFORMTHEME=qt6ct dolphin"))
 hl.bind(mod .. " + W",      hl.dsp.exec_cmd("firefox"))
 hl.bind("CTRL + SHIFT + Escape", hl.dsp.exec_cmd("kitty -e btop"))
 

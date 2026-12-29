@@ -4,6 +4,7 @@ PartOf=graphical-session.target
 After=graphical-session.target pipewire.service
 
 [Service]
+Environment=QML_DISABLE_DISTANCEFIELD=1
 ExecStart=/usr/bin/quickshell
 Restart=on-failure
 RestartSec=1

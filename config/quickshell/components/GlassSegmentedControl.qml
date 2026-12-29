@@ -98,7 +98,6 @@ GlassSurface {
                     cursorShape: Qt.PointingHandCursor
                     onClicked: {
                         if (root.currentValue !== modelData.value) {
-                            root.currentValue = modelData.value;
                             root.selected(modelData.value);
                         }
                     }

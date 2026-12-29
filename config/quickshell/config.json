@@ -83,6 +83,10 @@
         "toastWidth": 364,
         "topGap": 10
     },
+    "osd": {
+        "enabled": true,
+        "timeoutMs": 1600
+    },
     "overview": {
         "columns": 5,
         "livePreview": true,

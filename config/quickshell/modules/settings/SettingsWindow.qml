@@ -681,6 +681,7 @@ Scope {
                                                 { value: "4", label: "Slot 4" },
                                                 { value: "5", label: "Slot 5" }
                                             ]
+                                            onSelected: function(v) { currentValue = v; }
                                         }
 
                                         RowLayout {

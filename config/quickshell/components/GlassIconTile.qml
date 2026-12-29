@@ -129,7 +129,8 @@ Item {
             horizontalAlignment: Text.AlignHCenter
             text: root.subtitle
             font.family: Theme.fontSans
-            font.pixelSize: Theme.fontMicro - 1
+            font.pixelSize: Theme.fontMicro
+            renderType: Text.NativeRendering
             color: root.active ? Theme.textSecondary : Theme.textMuted
             elide: Text.ElideRight
         }

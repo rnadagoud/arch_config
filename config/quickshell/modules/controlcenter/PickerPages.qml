@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import Quickshell
 import Quickshell.Io
 import "../../config"
 import "../../theme"
@@ -36,13 +37,8 @@ Item {
         return "";
     }
 
-    Process {
-        id: utilProc
-    }
-
     function runUtility(cmd: string): void {
-        utilProc.command = ["bash", "-c", cmd];
-        utilProc.running = true;
+        Quickshell.execDetached(["bash", "-c", cmd]);
     }
 
     ColumnLayout {

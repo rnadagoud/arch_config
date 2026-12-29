@@ -114,10 +114,11 @@ Singleton {
     readonly property color borderStrong: withAlpha(_overlayTint, Math.min(1.0, Config.glass.borderOpacity * 1.7))
     readonly property int borderWidth: Config.glass.borderWidth
 
-    // Text hierarchy
+    // Text hierarchy — 100% opaque premixed colors so secondary/muted text never
+    // bleeds into Hyprland's blurred layer alpha channel or turns fuzzy at 1080p.
     readonly property color textPrimary: isDark ? Qt.color("#F3F6FC") : Qt.color("#111521")
-    readonly property color textSecondary: withAlpha(textPrimary, isDark ? 0.72 : 0.68)
-    readonly property color textMuted: withAlpha(textPrimary, isDark ? 0.45 : 0.46)
+    readonly property color textSecondary: mix(textPrimary, _tintedBase, isDark ? 0.25 : 0.30)
+    readonly property color textMuted: mix(textPrimary, _tintedBase, isDark ? 0.44 : 0.48)
 
     // Semantic status colors
     readonly property color statusSuccess: isDark ? Qt.color("#4ADE80") : Qt.color("#16A34A")
@@ -155,8 +156,8 @@ Singleton {
         return Math.max(9, Math.round(px * Config.typography.fontScale));
     }
 
-    readonly property int fontMicro: fontSize(10.5)
-    readonly property int fontCaption: fontSize(11.5)
+    readonly property int fontMicro: fontSize(11)
+    readonly property int fontCaption: fontSize(12)
     readonly property int fontBody: fontSize(13)
     readonly property int fontTitle: fontSize(15)
     readonly property int fontTitleLg: fontSize(20)
