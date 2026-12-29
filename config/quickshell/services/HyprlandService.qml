@@ -105,41 +105,45 @@ Singleton {
         return 1;
     }
 
-    // Returns sorted positive workspace IDs relevant to a given monitor screen
-    // (supports >10 workspaces and avoids duplicating workspaces owned by other monitors)
+    function isWorkspaceActiveOnOtherScreen(wsId: int, screen: var): bool {
+        const mons = Hyprland.monitors.values;
+        const myName = screen && screen.name ? String(screen.name) : "";
+        for (let i = 0; i < mons.length; i++) {
+            const m = mons[i];
+            if (!m || !m.activeWorkspace)
+                continue;
+            if (m.name !== myName && m.activeWorkspace.id === wsId)
+                return true;
+        }
+        return false;
+    }
+
+    // Returns sorted positive workspace IDs keeping stable 1..N slot positions across
+    // monitors (so in "dots" mode, dot #2 is always workspace 2 and dot #3 is always 3).
     function workspaceIdsForScreen(screen: var, minCount: int, showEmpty: bool): var {
         const _wss = Hyprland.workspaces.values;
         const _tls = Hyprland.toplevels.values;
+        const _mons = Hyprland.monitors.values;
 
-        const mon = monitorFor(screen);
-        const monName = mon ? String(mon.name || "") : (screen && screen.name ? String(screen.name) : "");
         const activeId = activeWorkspaceIdFor(screen);
-
         const idSet = {};
-        const otherMonIds = {};
 
-        for (let i = 0; i < _wss.length; i++) {
-            const ws = _wss[i];
-            if (!ws || ws.id <= 0)
-                continue;
-            const wsMon = workspaceMonitorName(ws.id);
-            if (monName && wsMon && wsMon !== monName) {
-                otherMonIds[ws.id] = true;
-            } else if (!monName || !wsMon || wsMon === monName) {
-                if (ws.id === activeId || isWorkspaceOccupied(ws.id))
-                    idSet[ws.id] = true;
-            }
+        if (showEmpty) {
+            const limit = Math.max(1, minCount);
+            for (let id = 1; id <= limit; id++)
+                idSet[id] = true;
         }
 
         if (activeId > 0)
             idSet[activeId] = true;
 
-        if (showEmpty) {
-            const limit = Math.max(1, minCount);
-            for (let id = 1; id <= limit; id++) {
-                if (!otherMonIds[id])
-                    idSet[id] = true;
-            }
+        // Include any occupied or active workspaces (including > minCount)
+        for (let i = 0; i < _wss.length; i++) {
+            const ws = _wss[i];
+            if (!ws || ws.id <= 0)
+                continue;
+            if (ws.id === activeId || isWorkspaceOccupied(ws.id))
+                idSet[ws.id] = true;
         }
 
         const out = Object.keys(idSet).map(function(k) { return parseInt(k, 10); });

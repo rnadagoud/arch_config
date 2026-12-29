@@ -72,14 +72,15 @@ Item {
     function targetWidthFor(wsId: int): int {
         const isActive = (wsId === activeWsId);
         const isOccupied = HyprlandService.isWorkspaceOccupied(wsId);
+        const isOtherActive = !isActive && HyprlandService.isWorkspaceActiveOnOtherScreen(wsId, barScreen);
         if (wsStyle === "dots")
-            return isActive ? 26 : (isOccupied ? 10 : 7);
+            return isActive ? 26 : ((isOccupied || isOtherActive) ? 10 : 7);
 
         const lbl = labelFor(wsId);
         const extra = lbl.length >= 4 ? 10 : (lbl.length >= 3 ? 6 : (lbl.length >= 2 ? 4 : 0));
 
         if (wsStyle === "pills")
-            return (isActive ? 30 : (isOccupied ? 22 : 18)) + extra;
+            return (isActive ? 30 : ((isOccupied || isOtherActive) ? 22 : 18)) + extra;
         return (isActive ? 28 : 24) + extra;
     }
 
@@ -88,6 +89,7 @@ Item {
     readonly property var layoutMetrics: {
         const _wsList = HyprlandService.workspaces.values;
         const _tls = HyprlandService.toplevels.values;
+        const _mons = HyprlandService.monitors.values;
         const _ids = workspaceIds;
         const _active = activeWsId;
         const _style = wsStyle;
@@ -183,6 +185,7 @@ Item {
 
                 readonly property int wsId: modelData
                 readonly property bool isActive: wsId === root.activeWsId
+                readonly property bool isOtherMonitorActive: !isActive && HyprlandService.isWorkspaceActiveOnOtherScreen(wsId, root.barScreen)
                 readonly property bool isOccupied: HyprlandService.isWorkspaceOccupied(wsId)
                 readonly property bool isUrgent: HyprlandService.isWorkspaceUrgent(wsId)
 
@@ -203,7 +206,7 @@ Item {
                     anchors.centerIn: parent
                     visible: !wsDelegate.isActive
                     width: parent.width
-                    height: root.wsStyle === "dots" ? (wsDelegate.isOccupied ? 8 : 6) : parent.height
+                    height: root.wsStyle === "dots" ? ((wsDelegate.isOccupied || wsDelegate.isOtherMonitorActive) ? 8 : 6) : parent.height
                     radius: root.wsStyle === "dots" || root.wsStyle === "pills" ? height / 2 : Theme.radiusSm
                     color: {
                         if (wsDelegate.isUrgent)
@@ -211,9 +214,13 @@ Item {
                         if (wsMouse.containsMouse)
                             return Theme.surfaceHover;
                         if (root.wsStyle === "dots")
-                            return wsDelegate.isOccupied ? Theme.textSecondary : Theme.textMuted;
-                        return wsDelegate.isOccupied ? Theme.surfaceElevated : "transparent";
+                            return wsDelegate.isOtherMonitorActive ? Theme.withAlpha(Theme.accent, 0.45)
+                                 : wsDelegate.isOccupied ? Theme.textSecondary : Theme.textMuted;
+                        return wsDelegate.isOtherMonitorActive ? Theme.withAlpha(Theme.accent, 0.16)
+                             : wsDelegate.isOccupied ? Theme.surfaceElevated : "transparent";
                     }
+                    border.width: wsDelegate.isOtherMonitorActive ? 1 : 0
+                    border.color: Theme.withAlpha(Theme.accent, 0.65)
 
                     Behavior on color {
                         ColorAnimation { duration: Animations.instant }
@@ -228,10 +235,10 @@ Item {
                     textFormat: Text.PlainText
                     font.family: root.wsStyle === "roman" ? Theme.fontSans : Theme.fontMono
                     font.pixelSize: Theme.fontCaption
-                    font.weight: wsDelegate.isActive ? Font.Bold : (wsDelegate.isOccupied ? Font.Medium : Font.Normal)
+                    font.weight: wsDelegate.isActive ? Font.Bold : ((wsDelegate.isOccupied || wsDelegate.isOtherMonitorActive) ? Font.Medium : Font.Normal)
                     color: wsDelegate.isActive ? Theme.textOnAccent
                          : wsDelegate.isUrgent ? Theme.statusDanger
-                         : wsDelegate.isOccupied ? Theme.textPrimary
+                         : (wsDelegate.isOccupied || wsDelegate.isOtherMonitorActive) ? Theme.textPrimary
                          : Theme.textMuted
 
                     Behavior on color {
